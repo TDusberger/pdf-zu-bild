@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>PDF zu Bild</title>
+    {{kopfZusatz}}
+  </head>
+  <body>
+    {{kopfVor}}<header class="kopf">
+      <h1>PDF zu Bild</h1>
+      <p class="untertitel">{{untertitel}}</p>
+    </header>
+
+    <main{{hauptAttribute}}>
+      <div class="oben">
+        <details id="dokumente" class="dokumente kasten" open>
+          <summary>Dokumente aus Ordnern</summary>
+          <div class="dok-inhalt">
+            <div id="dokBedienung" class="dok-leiste">
+              <div class="tabs" role="tablist">
+                <button id="tabDownloads" class="tab aktiv" role="tab" type="button" aria-selected="true">{{tabDownloads}} <span class="zahl" id="zahlDownloads"></span></button>
+                <button id="tabFavoriten" class="tab" role="tab" type="button" aria-selected="false">Favoriten <span class="zahl" id="zahlFavoriten"></span></button>
+              </div>
+              <input id="dokSuche" type="search" placeholder="Dateiname suchen …" aria-label="Dateiname suchen" />
+              <button id="dokAktualisieren" class="knopf" type="button">Aktualisieren</button>
+              <button id="dokBeideErneuern" class="knopf primaer" type="button" hidden>Zugriff erneuern (beide Ordner)</button>
+            </div>
+            <div id="dokMeldung" class="meldung" role="status" aria-live="polite" hidden></div>
+
+            <details id="einrichtung" class="einrichtung">
+              <summary>Einrichtung</summary>
+              <div class="einrichtung-panel">
+                {{einrichtung}}
+              </div>
+            </details>
+
+            <!-- .bereich hat display:contents – Kopfzeile teilt sich die Zeile mit „Einrichtung“ -->
+            <div id="bereichDownloads" class="bereich" role="tabpanel">
+              <div class="bereich-kopf">
+                <span class="ordnername" data-rolle="name"></span>
+                <form class="bezeichnung-form" data-rolle="bezForm" hidden>
+                  <input type="text" data-rolle="bezFeld" maxlength="80" aria-label="Bezeichnung für diesen Ordner" placeholder="Bezeichnung für diesen Ordner" />
+                  <button class="knopf klein" type="submit">OK</button>
+                </form>
+                <span class="bereich-aktionen">
+                  <label class="haken klein" data-rolle="alleLabel"><input id="dokAlle" type="checkbox" /> alle anzeigen</label>
+                  <button class="knopf klein" type="button" data-rolle="verbinden">Ordner verbinden</button>
+                  <button class="knopf klein primaer" type="button" data-rolle="erneuern">Zugriff erneuern</button>
+                  <button class="knopf klein" type="button" data-rolle="aendern" title="{{dlAendernTitel}}">Anderen Ordner wählen</button>
+                </span>
+              </div>
+              <p class="hinweis unterordner" data-rolle="unterordner">{{dlUnterordner}}</p>
+              <div class="liste" data-rolle="liste"></div>
+            </div>
+
+            <div id="bereichFavoriten" class="bereich" role="tabpanel" hidden>
+              <div class="bereich-kopf">
+                <span class="ordnername" data-rolle="name"></span>
+                <form class="bezeichnung-form" data-rolle="bezForm" hidden>
+                  <input type="text" data-rolle="bezFeld" maxlength="80" aria-label="Bezeichnung für diesen Ordner" placeholder="Bezeichnung für diesen Ordner" />
+                  <button class="knopf klein" type="submit">OK</button>
+                </form>
+                <span class="bereich-aktionen">
+                  <button class="knopf klein" type="button" data-rolle="verbinden">Ordner verbinden</button>
+                  <button class="knopf klein primaer" type="button" data-rolle="erneuern">Zugriff erneuern</button>
+                  <button class="knopf klein" type="button" data-rolle="aendern" title="{{favAendernTitel}}">Anderen Ordner wählen</button>
+                </span>
+              </div>
+              <p class="hinweis unterordner" data-rolle="unterordner">{{favUnterordner}}</p>
+              <div class="liste" data-rolle="liste"></div>
+            </div>
+          </div>
+        </details>
+
+        <section id="ablage" class="ablage kasten" tabindex="0" aria-label="PDF hier ablegen oder auswählen">
+          <p><strong>PDF hierher ziehen</strong> oder</p>
+          <label class="knopf primaer">
+            PDF auswählen…
+            <input id="dateiwahl" type="file" accept="application/pdf,.pdf" hidden />
+          </label>
+          <p id="dateiinfo" class="dateiinfo"></p>
+          {{ordnerOhneApi}}
+        </section>
+      </div>
+
+      <dialog id="konflikt" class="dialog">
+        <form method="dialog">
+          <p id="konfliktText"></p>
+          <div class="dialog-knoepfe">
+            <button class="knopf" value="abbrechen" type="submit">Abbrechen</button>
+            <button class="knopf primaer" value="ueberschreiben" type="submit">Überschreiben</button>
+          </div>
+        </form>
+      </dialog>
+
+      <details id="einstellungen" class="einstellungen kasten">
+        <summary>Einstellungen <span id="einstellungenInfo" class="kurzinfo"></span></summary>
+        <div class="einstellungen-inhalt">
+          <div class="felder">
+            <label>Auflösung
+              <select id="dpi">
+                <option value="100">100 dpi</option>
+                <option value="150" selected>150 dpi</option>
+                <option value="200">200 dpi</option>
+                <option value="300">300 dpi</option>
+              </select>
+            </label>
+            <label>Zielbreite einer vollen Seite (Pixel, optional)
+              <input id="zielbreite" type="number" min="50" max="10000" step="10" placeholder="automatisch" />
+            </label>
+            <label class="haken">
+              <input id="zuschneiden" type="checkbox" checked />
+              Weiße Ränder automatisch abschneiden
+            </label>
+            <label class="haken">
+              <input id="zusammenfuegen" type="checkbox" />
+              Ausgewählte Seiten untereinander zu einem Bild zusammenfügen
+            </label>
+          </div>
+          <p class="hinweis">Zielbreite = Breite einer <strong>vollen</strong> Seite in Pixeln (die Auflösung wird dann nicht verwendet). Alle Seiten erhalten so dieselbe Schriftgröße; mit Zuschneiden sind die Bilder entsprechend schmaler als die Zielbreite.</p>
+        </div>
+      </details>
+
+      <section id="werkzeuge" class="werkzeuge kasten" hidden>
+        <div class="gruppe">
+          <button id="alleWaehlen" class="knopf" type="button">Alle auswählen</button>
+          <button id="keineWaehlen" class="knopf" type="button">Keine auswählen</button>
+          <span id="auswahlInfo" class="auswahlinfo"></span>
+        </div>
+        <div class="gruppe">
+          <button id="auswahlKopieren" class="knopf" type="button">Auswahl kopieren</button>
+          <button id="auswahlSpeichern" class="knopf" type="button">Auswahl speichern</button>
+          <button id="alleSpeichern" class="knopf primaer" type="button">Alle Seiten speichern</button>
+        </div>
+      </section>{{pruefHinweis}}
+
+      <div id="meldung" class="meldung" role="status" aria-live="polite" hidden></div>
+
+      <section id="seiten" class="seiten" aria-label="Seiten"></section>
+    </main>
+
+    {{fuss}}
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,259 @@
+:root {
+  --hg: #f4f5f7;
+  --karte: #ffffff;
+  --text: #1f2328;
+  --text2: #59636e;
+  --rand: #d0d7de;
+  --akzent: #0b5cad;
+  --akzent-hover: #094a8c;
+  --ok: #1a7f37;
+  --fehler: #b42318;
+  --fehler-hg: #fef3f2;
+  --ok-hg: #eefbf1;
+  /* Höhe der ersten Reihe (Ordnerlisten + Ablage); bei niedrigen Fenstern kleiner (s. u.) */
+  --oben-hoehe: 260px;
+  /* Höhe der Kachel-Vorschau an die Fensterhöhe gekoppelt, damit die erste Kachelreihe
+     samt Knöpfen ohne Scrollen sichtbar bleibt (1280×720 … 1600×1000).
+     Platzbedarf oberhalb + Kachelrahmen/Knöpfe ≈ 480 px. */
+  --vorschau-hoehe: clamp(110px, calc(100vh - 480px), 290px);
+  font-family: "Segoe UI", system-ui, -apple-system, Arial, sans-serif;
+  font-size: 15px;
+  color: var(--text);
+  background: var(--hg);
+}
+
+* { box-sizing: border-box; }
+/* „hidden“ muss immer greifen, auch bei Elementen mit eigenem display-Wert (z. B. .knopf, .werkzeuge) */
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--hg); }
+
+.kopf, main, .fuss { max-width: 1400px; margin: 0 auto; padding: 0 16px; }
+
+/* ---------- Kopf: Titel + Untertitel in einer Zeile ---------- */
+.kopf { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; padding-top: 10px; padding-bottom: 8px; }
+h1 { font-size: 1.2rem; margin: 0; font-weight: 600; }
+.untertitel { margin: 0; color: var(--text2); font-size: .85rem; }
+
+/* ---------- Gemeinsame Kästen ---------- */
+.kasten { background: var(--karte); border: 1px solid var(--rand); border-radius: 8px; }
+details.kasten > summary {
+  cursor: pointer; padding: 8px 14px; font-weight: 600; list-style-position: inside; user-select: none;
+}
+/* Fokusrahmen nur bei Tastaturbedienung */
+summary:focus { outline: none; }
+summary:focus-visible { outline: 2px solid var(--akzent); outline-offset: 2px; border-radius: 4px; }
+
+/* ---------- Erste Reihe: Ordnerlisten (2/3) + Ablage (1/3) ---------- */
+.oben {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: stretch;
+}
+.dokumente[open] { height: var(--oben-hoehe); display: flex; flex-direction: column; }
+@media (max-height: 899px) {
+  /* Kacheln beginnen dann bei ca. 353 px, Kachelrahmen + Knöpfe ≈ 116 px → Vorschau ≤ 100vh − 480px */
+  :root { --oben-hoehe: 200px; }
+}
+@media (max-width: 900px) {
+  .oben { grid-template-columns: 1fr; }
+}
+/* Web-Variante ohne File System Access API (Firefox, Safari): nur die Ablage, volle Breite */
+.oben.ohne-ordner { grid-template-columns: 1fr; }
+.oben.ohne-ordner .ablage { min-height: 140px; }
+
+.ablage {
+  border: 2px dashed var(--rand);
+  padding: 10px 12px;
+  text-align: center;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+  transition: border-color .15s, background .15s;
+}
+.ablage p { margin: 0; }
+.ablage.ziehen { border-color: var(--akzent); background: #eef5fc; }
+.dateiinfo { color: var(--text2); font-size: .88rem; min-height: 1.2em; overflow-wrap: anywhere; }
+
+/* ---------- Ordnerlisten ---------- */
+.dok-inhalt {
+  flex: 1; min-height: 0;
+  padding: 0 14px 10px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-auto-rows: auto;
+  grid-template-rows: auto auto auto minmax(0, 1fr);
+  column-gap: 12px; row-gap: 6px;
+}
+.dok-leiste, #dokMeldung { grid-column: 1 / -1; }
+.dok-leiste { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.bereich { display: contents; }
+#einrichtung { grid-column: 1; grid-row: 3; align-self: center; }
+.bereich-kopf { grid-column: 2; grid-row: 3; }
+.bereich .unterordner, .bereich .liste { grid-column: 1 / -1; grid-row: 4; }
+.bereich .unterordner { align-self: start; margin: 0; }
+
+.tabs { display: flex; border: 1px solid var(--rand); border-radius: 6px; overflow: hidden; }
+.tab { font: inherit; font-size: .88rem; padding: 5px 12px; border: 0; background: #f6f8fa; cursor: pointer; color: var(--text); }
+.tab + .tab { border-left: 1px solid var(--rand); }
+.tab.aktiv { background: var(--akzent); color: #fff; }
+.tab .zahl { opacity: .8; font-size: .85em; }
+#dokSuche { font: inherit; font-size: .88rem; padding: 5px 8px; border: 1px solid var(--rand); border-radius: 6px; flex: 1 1 160px; min-width: 120px; }
+
+.bereich-kopf { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; justify-content: space-between; min-width: 0; }
+.bereich-aktionen { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.ordnername { color: var(--text2); font-size: .85rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; }
+.ordnername b { color: var(--text); font-weight: 600; }
+.ordnername .echtname { font-size: .8rem; }
+.stift {
+  font: inherit; font-size: .85rem; line-height: 1; border: 1px solid transparent; background: none; cursor: pointer;
+  padding: 2px 4px; border-radius: 4px; color: var(--text2);
+}
+.stift:hover { border-color: var(--rand); background: #f6f8fa; color: var(--text); }
+.bezeichnung-form { display: inline-flex; gap: 4px; align-items: center; flex: 1 1 200px; min-width: 0; }
+.bezeichnung-form input { font: inherit; font-size: .85rem; padding: 3px 6px; border: 1px solid var(--akzent); border-radius: 5px; flex: 1; min-width: 80px; }
+.haken.klein { display: flex; align-items: center; gap: 5px; font-size: .82rem; color: var(--text2); }
+
+.liste { overflow-y: auto; border: 1px solid var(--rand); border-radius: 6px; min-height: 0; }
+.liste:empty { display: none; }
+.liste .leer { padding: 8px 10px; color: var(--text2); font-size: .85rem; }
+.gruppe-titel {
+  position: sticky; top: 0; background: #eef1f4; padding: 2px 10px; font-size: .76rem; font-weight: 600; color: var(--text2);
+  border-bottom: 1px solid var(--rand);
+}
+.eintrag { display: flex; align-items: center; gap: 6px; border-bottom: 1px solid #eaeef2; }
+.eintrag:last-child { border-bottom: 0; }
+.eintrag-oeffnen {
+  flex: 1; min-width: 0; display: grid; grid-template-columns: 1fr auto auto; gap: 10px; align-items: center;
+  font: inherit; font-size: .86rem; text-align: left; padding: 3px 10px; border: 0; background: none; cursor: pointer; color: var(--text);
+}
+.eintrag-oeffnen:hover { background: #f3f7fb; }
+.eintrag .dname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.eintrag .meta { color: var(--text2); font-size: .78rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.eintrag.neueste { background: #fff8e1; }
+.eintrag.neueste .dname::after {
+  content: "neueste"; margin-left: 6px; font-size: .7rem; padding: 0 6px; border-radius: 10px;
+  background: #f0b400; color: #3d2e00; vertical-align: 1px;
+}
+.eintrag.geladen .dname { font-weight: 600; }
+.eintrag .knopf { margin-right: 6px; font-size: .76rem; padding: 1px 7px; }
+
+/* „Einrichtung“: Link-artig, Inhalt als schwebendes Feld (verändert die Kastenhöhe nicht) */
+.einrichtung { position: relative; font-size: .85rem; }
+.einrichtung > summary { cursor: pointer; color: var(--akzent); text-decoration: underline; list-style: none; white-space: nowrap; }
+.einrichtung > summary::-webkit-details-marker { display: none; }
+.einrichtung > summary::before { content: "ⓘ "; text-decoration: none; display: inline-block; margin-right: 2px; }
+.einrichtung-panel {
+  position: absolute; top: calc(100% + 6px); left: 0; z-index: 30;
+  width: min(560px, 85vw); background: var(--karte); border: 1px solid var(--rand); border-radius: 8px;
+  box-shadow: 0 6px 24px rgba(0,0,0,.15); padding: 12px 16px;
+}
+.einrichtung-panel ol { margin: 0; padding-left: 20px; line-height: 1.45; }
+.einrichtung-panel li { margin-bottom: 4px; }
+
+/* ---------- Einstellungen (einklappbar) ---------- */
+.einstellungen { margin-top: 10px; }
+.kurzinfo { font-weight: 400; color: var(--text2); font-size: .88rem; }
+.einstellungen[open] .kurzinfo { display: none; }
+.einstellungen-inhalt { padding: 2px 14px 12px; }
+.felder { display: flex; flex-wrap: wrap; gap: 10px 24px; align-items: flex-end; }
+.felder label { display: flex; flex-direction: column; gap: 3px; font-size: .86rem; color: var(--text2); }
+.felder label.haken { flex-direction: row; align-items: center; gap: 8px; color: var(--text); padding-bottom: 6px; }
+select, input[type="number"] {
+  font: inherit; padding: 5px 8px; border: 1px solid var(--rand); border-radius: 6px;
+  background: #fff; color: var(--text); min-width: 160px;
+}
+input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--akzent); }
+.hinweis { margin: 8px 0 0; font-size: .82rem; color: var(--text2); }
+
+/* ---------- Werkzeugleiste (flach) ---------- */
+.werkzeuge {
+  margin-top: 10px; padding: 6px 10px;
+  display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; align-items: center;
+}
+.gruppe { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.auswahlinfo { color: var(--text2); font-size: .86rem; margin-left: 6px; }
+
+/* ---------- Knöpfe ---------- */
+.knopf {
+  font: inherit; font-size: .88rem;
+  display: inline-flex; align-items: center; justify-content: center;
+  padding: 5px 11px; border-radius: 6px; cursor: pointer;
+  border: 1px solid var(--rand); background: #f6f8fa; color: var(--text);
+  white-space: nowrap;
+}
+.knopf.klein { font-size: .8rem; padding: 3px 8px; }
+.knopf:hover:not(:disabled) { background: #eaeef2; }
+.knopf:disabled { opacity: .5; cursor: default; }
+.knopf.primaer { background: var(--akzent); border-color: var(--akzent); color: #fff; }
+.knopf.primaer:hover:not(:disabled) { background: var(--akzent-hover); }
+.knopf.erfolg { background: var(--ok); border-color: var(--ok); color: #fff; }
+.knopf.misserfolg { background: var(--fehler); border-color: var(--fehler); color: #fff; }
+
+/* ---------- Meldungen ---------- */
+.meldung { margin-top: 10px; padding: 7px 12px; border-radius: 6px; border: 1px solid; font-size: .88rem; line-height: 1.4; }
+#dokMeldung { margin-top: 0; padding: 4px 10px; font-size: .84rem; }
+/* Globale Meldung als Einblendung am unteren Rand – verschiebt die Seitenkacheln nicht */
+#meldung {
+  position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 40;
+  width: max-content; max-width: min(760px, calc(100vw - 32px)); margin: 0;
+  box-shadow: 0 6px 24px rgba(0,0,0,.18);
+  padding-right: 34px;
+}
+.meldung-zu {
+  position: absolute; top: 4px; right: 6px; border: 0; background: none; cursor: pointer;
+  font-size: 1.1rem; line-height: 1; padding: 2px 4px; color: inherit; opacity: .7; border-radius: 4px;
+}
+.meldung-zu:hover { opacity: 1; background: rgba(0,0,0,.06); }
+.meldung.info { background: #eef5fc; border-color: #b6d4f2; }
+.meldung.ok { background: var(--ok-hg); border-color: #aee0bb; }
+.meldung.fehler { background: var(--fehler-hg); border-color: #f5c2bc; color: var(--fehler); }
+.meldung .knopf { margin-left: 10px; font-size: .8rem; padding: 2px 8px; }
+
+/* ---------- Seitenkacheln ---------- */
+.seiten {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 12px;
+  margin: 10px auto 20px;
+}
+.kachel {
+  background: var(--karte); border: 1px solid var(--rand); border-radius: 8px;
+  padding: 8px; display: flex; flex-direction: column; gap: 6px;
+}
+.kachel.gewaehlt { border-color: var(--akzent); box-shadow: 0 0 0 1px var(--akzent); }
+.kachel-kopf { display: flex; align-items: center; gap: 8px; font-size: .88rem; }
+.kachel-kopf label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.vorschau {
+  display: flex; align-items: center; justify-content: center;
+  background: #e9ecef; border-radius: 4px; height: var(--vorschau-hoehe); padding: 6px; overflow: hidden;
+}
+.vorschau canvas {
+  max-width: 100%; max-height: 100%; width: auto; height: auto;
+  background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.2);
+}
+.kachel .knopf { width: 100%; }
+
+.fuss { color: var(--text2); font-size: .78rem; padding-bottom: 16px; }
+/* Web-Variante: Datenschutz-Hinweis, Impressum/Datenschutz, aufklappbare Lizenzen */
+.fuss-web .fuss-zeile { margin: 0; display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; }
+.fuss-web a, .lizenzen > summary { color: var(--akzent); }
+.lizenzen { margin-top: 6px; }
+.lizenzen > summary { cursor: pointer; width: max-content; text-decoration: underline; }
+.lizenzen p { max-width: 70ch; }
+.lizenztext {
+  max-height: 260px; overflow: auto; white-space: pre-wrap; font-size: .72rem;
+  background: #fff; border: 1px solid var(--rand); border-radius: 6px; padding: 8px 10px;
+}
+
+/* ---------- Dialog ---------- */
+.dialog { border: 1px solid var(--rand); border-radius: 8px; padding: 20px; max-width: 460px; }
+.dialog::backdrop { background: rgba(0,0,0,.3); }
+.dialog-knoepfe { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+
+@media (max-width: 640px) {
+  .eintrag-oeffnen { grid-template-columns: 1fr; gap: 0; }
+  .dok-inhalt { grid-template-columns: 1fr; }
+  #einrichtung, .bereich-kopf { grid-column: 1; grid-row: auto; }
+  .bereich .unterordner, .bereich .liste { grid-row: auto; }
+  .dokumente[open] { height: auto; }
+  .bereich .liste { max-height: 260px; }
+}

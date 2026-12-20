@@ -1,0 +1,219 @@
+/* PDF zu Bild (pdf.dusberger.com): Rahmen, Farben und Schriften wie
+   www.dusberger.com (Petrol & Kupfer). Farbschema: Standard dunkel (unabhängig von
+   prefers-color-scheme); hell nur bei data-farbschema="hell" – gesetzt vom Schalter der gemeinsamen
+   Kopfleiste (localStorage „farbschema“, vor dem CSS von /farbschema.js übernommen).
+   Kopfleiste und Menüs: gemeinsames Modul src/gemeinsam/kopf/kopf.css (Kopie aus ../dusberger-com).
+   Wird von src/plattform-web.ts geladen und überschreibt die Grundgestaltung in src/style.css.
+   Schriften liegen lokal in src/fonts (SIL OFL 1.1, Lizenztexte im Abschnitt „Lizenzen“). */
+
+@import "./gemeinsam/kopf/kopf.css";
+
+/* ---------- Schriften (Lateinisch-Teilmenge, Fontsource 5.3, wie ../dusberger-com) ---------- */
+@font-face { font-family: "Inter"; font-style: normal; font-weight: 400; font-display: swap; src: url("./fonts/inter-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Inter"; font-style: normal; font-weight: 500; font-display: swap; src: url("./fonts/inter-latin-500-normal.woff2") format("woff2"); }
+@font-face { font-family: "Inter"; font-style: normal; font-weight: 600; font-display: swap; src: url("./fonts/inter-latin-600-normal.woff2") format("woff2"); }
+@font-face { font-family: "Source Serif 4"; font-style: normal; font-weight: 400; font-display: swap; src: url("./fonts/source-serif-4-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Source Serif 4"; font-style: normal; font-weight: 600; font-display: swap; src: url("./fonts/source-serif-4-latin-600-normal.woff2") format("woff2"); }
+
+/* ---------- Farben: helles Schema (nur bei data-farbschema="hell", siehe unten) ---------- */
+:root {
+  /* Markenfarben wie www.dusberger.com */
+  --petrol: #0f3b3d;
+  --petrol-hover: #164c4e;
+  --petrol-text: #c3d5d3; /* heller Text auf Petrol (8:1) */
+  --kupfer: #9a5414; /* Akzent auf hellem Grund (5,3:1) */
+  --kupfer-hell: #e8b98a; /* Akzent auf Petrol (6,9:1) */
+  --weiss: #ffffff;
+  --hg-hover: #e9efed;
+  --fokus: #9a5414;
+  --link: #0f3b3d;
+  --link-hover: #9a5414;
+
+  /* Variablen aus style.css, neu belegt */
+  --hg: #f4f6f5;
+  --karte: #ffffff;
+  --text: #1b2423;
+  --text2: #55625f;
+  --rand: #d5dedb;
+  --akzent: #0f3b3d; /* Hauptschaltflächen, aktiver Reiter, Häkchen: Petrol */
+  --akzent-hover: #164c4e;
+  --akzent-text: #ffffff; /* Schrift auf --akzent */
+  /* Statusfarben bedeutungsgleich: grün = ok, rot = Fehler */
+  --ok: #23683a;
+  --ok-hg: #e8f4ea;
+  --ok-rand: #93c9a0;
+  --ok-text: #1b2423;
+  --ok-knopf-text: #ffffff;
+  --fehler: #b42318;
+  --fehler-hg: #fdecea;
+  --fehler-rand: #f5c2bc;
+  --fehler-knopf-hg: #b42318;
+  --fehler-knopf-rand: #b42318;
+  --fehler-knopf-text: #ffffff;
+  --info-hg: #e3ecea;
+  --info-rand: #a9bab6;
+
+  /* Flächen der Werkzeugfläche (vorher feste Werte) */
+  --flaeche: #f8faf9; /* Zweitknöpfe, Reiter */
+  --zeile-hover: #f0f4f3;
+  --zeile-rand: #e3e9e7;
+  --feld: #ffffff; /* Eingabefelder */
+  --vorschau-hg: #e9efed;
+  --neueste-hg: #fff8e1;
+  --schatten: rgba(0, 0, 0, .15);
+
+  --schrift: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --schrift-titel: "Source Serif 4", Georgia, "Times New Roman", serif;
+  /* Platz über den Kacheln: Kopfleiste und Seitenkopf brauchen mehr Höhe als in der Grundgestaltung (style.css) */
+  --vorschau-hoehe: clamp(110px, calc(100vh - 760px), 290px);
+  /* Rahmenbreite: bis 2000 px wie bisher 1400 px, auf breiten Bildschirmen mitwachsend (höchstens 2200 px) */
+  --breite: clamp(1400px, 70vw, 2200px);
+  /* Gemeinsame Kopfleiste: gleiche Breite und Ränder wie Seitenkopf, Inhalt und Fußzeile */
+  --dk-breite: var(--breite);
+  --dk-rand: 16px;
+  font-family: var(--schrift);
+  color-scheme: light;
+}
+
+/* ---------- Farben: dunkles Schema (wie www.dusberger.com) – Standard, solange nicht „hell“ gewählt ist ----------
+   Gilt ohne gespeicherte Wahl unabhängig von der Systemeinstellung und bei der Wahl „dunkel“.
+   scripts/check-build-web.mjs prüft: kein prefers-color-scheme, genau dieser eine dunkle Block. */
+:root:not([data-farbschema="hell"]) {
+  --hg-hover: #133a3c;
+  --fokus: #e8b98a;
+  --link: #e8b98a;
+  --link-hover: #f3d3b0;
+  --hg: #071a1b;
+  --karte: #0c2b2d;
+  --text: #e9efed;
+  --text2: #a8bcb8;
+  --rand: rgba(195, 213, 211, .2);
+  --akzent: #e8b98a;
+  --akzent-hover: #f0cba6;
+  --akzent-text: #0f3b3d;
+  --ok: #2f6b44;
+  --ok-hg: #12301f;
+  --ok-rand: #2f6b44;
+  --ok-text: #9fd8ab;
+  --ok-knopf-text: #9fd8ab;
+  --fehler: #ffb4a8;
+  --fehler-hg: #3b1714;
+  --fehler-rand: #c0473a;
+  --fehler-knopf-hg: #3b1714;
+  --fehler-knopf-rand: #c0473a;
+  --fehler-knopf-text: #ffb4a8;
+  --info-hg: #0f3234;
+  --info-rand: #5d7774;
+  --flaeche: #0c2b2d;
+  --zeile-hover: #133a3c;
+  --zeile-rand: #2a4243;
+  --feld: #0f3234;
+  --vorschau-hg: #0f3234;
+  --neueste-hg: #332a0c;
+  --schatten: rgb(0 0 0 / .45);
+  --knopf-rand: #5d7774;
+  --feld-rand: #5d7774;
+  --dialog-hg: #0c2b2d;
+  --dialog-text: #e9efed;
+  --kupfer-wahl: #e8b98a;
+  --meldung-zu-hover: #133a3c;
+  --schatten-stark: rgb(0 0 0 / .45);
+  color-scheme: dark;
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; }
+}
+
+a { color: var(--link); text-underline-offset: 0.18em; }
+a:hover { color: var(--link-hover); }
+:focus-visible { outline: 2px solid var(--fokus); outline-offset: 2px; }
+summary:focus-visible { outline-color: var(--fokus); }
+:root:not([data-farbschema="hell"]) ::selection { background: #e8b98a; color: #0f3b3d; }
+:root:not([data-farbschema="hell"]) ::placeholder { color: #a8bcb8; opacity: 1; }
+
+/* ---------- Sprung-Link und gemeinsame Kopfleiste ---------- */
+.springen { position: absolute; left: 8px; top: -60px; z-index: 50; padding: 12px 16px; background: var(--karte); color: var(--link); border-radius: 8px; }
+.springen:focus { top: 8px; }
+/* style.css setzt die Grundschrift auf 15 px; die Kopfleiste misst deshalb in px, nicht in rem. */
+
+/* ---------- Seitenaufbau: Fußzeile bei kurzem Inhalt am unteren Fensterrand ----------
+   body als Flex-Spalte über mindestens die Fensterhöhe; der Inhalt (main) füllt den Rest. Bei langem
+   Inhalt (PDF geladen) steht die Fußzeile wie bisher am Seitenende. Kein overflow an body/html,
+   damit die mitlaufende Kopfleiste (position: sticky aus kopf.css) wirkt. */
+body { display: flex; flex-direction: column; min-height: 100vh; min-height: 100svh; }
+/* In der Flex-Spalte würden margin: 0 auto die Breite auf den Inhalt schrumpfen lassen */
+.kopf, main { width: 100%; }
+main { flex: 1 0 auto; }
+/* „Einrichtung“ schwebt unter der mitlaufenden Kopfleiste (z-index 15) und ihrem Aufklappmenü,
+   nicht darüber (style.css: 30) */
+.einrichtung-panel { z-index: 12; }
+
+/* ---------- Seitenkopf: Titel + Einleitung (wie .kopf von metadaten) ---------- */
+.kopf { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding-top: 32px; padding-bottom: 20px; }
+.kopf, main { max-width: var(--breite); }
+.kopf h1 {
+  margin: 0; font-family: var(--schrift-titel); font-weight: 600;
+  font-size: clamp(1.75rem, 1.3rem + 2vw, 2.5rem); line-height: 1.15; letter-spacing: -0.02em; color: var(--text);
+}
+.kopf .untertitel { margin: 0; max-width: 46rem; color: var(--text2); font-size: clamp(1rem, 0.95rem + 0.25vw, 1.125rem); line-height: 1.55; }
+main:focus { outline: none; }
+/* Breite Bildschirme: Überschrift wächst leicht mit (40 px bei 1920 px bis 52 px bei 3840 px) */
+@media (min-width: 1920px) {
+  .kopf h1 { font-size: clamp(2.5rem, 1.75rem + 0.625vw, 3.25rem); }
+}
+
+/* ---------- Werkzeugfläche: feste Farbwerte aus style.css über Variablen (hell und dunkel) ---------- */
+.ablage.ziehen { border-color: var(--kupfer-wahl, var(--kupfer)); background: var(--hg-hover); }
+.tab { background: var(--flaeche); }
+.tab.aktiv { background: var(--akzent); color: var(--akzent-text); }
+#dokSuche, .bezeichnung-form input, select, input[type="number"] { background: var(--feld); color: var(--feld-text, FieldText); }
+select, input[type="number"] { color: var(--text); }
+#dokSuche, select, input[type="number"] { border-color: var(--feld-rand, var(--rand)); }
+.stift:hover { background: var(--flaeche); }
+.gruppe-titel { background: var(--hg-hover); }
+.eintrag { border-bottom-color: var(--zeile-rand); }
+.eintrag-oeffnen:hover { background: var(--zeile-hover); }
+.eintrag.neueste { background: var(--neueste-hg); }
+.knopf { background: var(--flaeche); border-color: var(--knopf-rand, var(--rand)); }
+.knopf:hover:not(:disabled) { background: var(--hg-hover); }
+.knopf.primaer { background: var(--akzent); border-color: var(--akzent); color: var(--akzent-text); }
+.knopf.primaer:hover:not(:disabled) { background: var(--akzent-hover); }
+.knopf.erfolg { background: var(--ok); border-color: var(--ok); color: var(--ok-knopf-text); }
+.knopf.misserfolg { background: var(--fehler-knopf-hg); border-color: var(--fehler-knopf-rand); color: var(--fehler-knopf-text); }
+.kachel.gewaehlt { border-color: var(--kupfer-wahl, var(--kupfer)); box-shadow: 0 0 0 1px var(--kupfer-wahl, var(--kupfer)); }
+.vorschau { background: var(--vorschau-hg); }
+.meldung.info { background: var(--info-hg); border-color: var(--info-rand); }
+.meldung.ok { background: var(--ok-hg); border-color: var(--ok-rand); color: var(--ok-text); }
+.meldung.fehler { background: var(--fehler-hg); border-color: var(--fehler-rand); color: var(--fehler); }
+.meldung-zu:hover { background: var(--meldung-zu-hover, rgba(0, 0, 0, .06)); }
+.einrichtung > summary { color: var(--link); }
+.einrichtung-panel { box-shadow: 0 6px 24px var(--schatten); }
+#meldung { box-shadow: 0 6px 24px var(--schatten-stark, rgba(0, 0, 0, .18)); }
+.dialog { background: var(--dialog-hg, Canvas); color: var(--dialog-text, CanvasText); }
+
+/* Hinweis wie bei metadaten – nur sichtbar, solange die Werkzeugleiste sichtbar ist (PDF geladen) */
+.pruef-hinweis { margin: 8px 2px 0; font-size: .85rem; color: var(--text2); }
+#werkzeuge[hidden] + .pruef-hinweis { display: none; }
+
+/* ---------- Fußzeile: Petrol-Band über die volle Breite (wie metadaten) ---------- */
+.fuss.fuss-web { max-width: none; margin: 24px 0 0; padding: 0; background: var(--petrol); color: var(--weiss); font-size: 15px; --fokus: var(--kupfer-hell); }
+.fuss__innen { max-width: var(--breite); margin: 0 auto; padding: 14px 16px; display: flex; align-items: flex-start; justify-content: space-between; gap: 0 24px; }
+.fuss__links { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.fuss__text { margin: 0; min-height: 44px; display: flex; align-items: center; gap: 10px; color: var(--weiss); }
+.fuss__text .icon { display: block; flex: none; width: 1.25rem; height: 1.25rem; color: var(--kupfer-hell); }
+.fuss__rechts { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; }
+.fuss__copy { margin: 0; display: inline-flex; align-items: center; min-height: 44px; color: var(--weiss); }
+.fuss__nav { flex: none; display: flex; flex-wrap: wrap; gap: 4px; margin-right: -12px; }
+.fuss-web .fuss__nav a, .fuss-web .lizenzen > summary { display: inline-flex; align-items: center; min-height: 44px; color: var(--petrol-text); text-decoration: underline; text-underline-offset: 0.18em; }
+.fuss-web .fuss__nav a { padding: 0 12px; }
+.fuss-web .fuss__nav a:hover, .fuss-web .lizenzen > summary:hover { color: var(--kupfer-hell); }
+.fuss-web .lizenzen { margin-top: 0; }
+.fuss-web .lizenzen > summary { cursor: pointer; width: max-content; }
+.fuss-web .lizenzen p { max-width: 70ch; margin: 0 0 6px; color: var(--weiss); }
+.lizenzliste { margin: 4px 0 12px; padding-left: 20px; display: flex; flex-direction: column; gap: 10px; }
+.fuss-web .lizenztext { background: var(--karte); color: var(--text); border-color: var(--rand); }
+
+@media (max-width: 640px) {
+  .fuss__innen { flex-direction: column; align-items: stretch; }
+  .fuss__nav { margin-right: 0; margin-left: -12px; }
+}

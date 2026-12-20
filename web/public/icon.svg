@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- PDF zu Bild: Blatt mit Eselsohr → Bild mit Berg und Sonne. Schlicht, selbst erstellt. -->
+  <rect width="512" height="512" rx="96" fill="#0f3b3d"/>
+  <path d="M120 88h168l72 72v200a24 24 0 0 1-24 24H120a24 24 0 0 1-24-24V112a24 24 0 0 1 24-24z" fill="#fff"/>
+  <path d="M288 88v56a16 16 0 0 0 16 16h56z" fill="#c3d5d3"/>
+  <rect x="200" y="232" width="216" height="176" rx="18" fill="#fff" stroke="#0f3b3d" stroke-width="14"/>
+  <circle cx="262" cy="290" r="22" fill="#e8b98a"/>
+  <path d="M220 388l62-72 40 44 30-30 50 58z" fill="#0f3b3d"/>
+  <path d="M128 160h112M128 200h72" stroke="#a9bab6" stroke-width="16" stroke-linecap="round"/>
+</svg>

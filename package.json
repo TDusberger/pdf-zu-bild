@@ -1,0 +1,29 @@
+{
+  "name": "pdf-zu-bild",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MIT",
+  "description": "PDF-Seiten lokal im Browser in PNG-Bilder umwandeln – Web-Werkzeug für https://pdf.dusberger.com/",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build && node scripts/check-build-web.mjs",
+    "build:web": "npm run build",
+    "check": "node scripts/check-build-web.mjs",
+    "icons": "node scripts/icons-erzeugen.mjs",
+    "pretest": "npm run build",
+    "test": "node tests/alle.mjs"
+  },
+  "devDependencies": {
+    "@vercel/routing-utils": "^6.6.1",
+    "playwright-core": "^1.65.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.8"
+  },
+  "dependencies": {
+    "pdfjs-dist": "6.5.438"
+  },
+  "engines": {
+    "node": "24.x"
+  }
+}
