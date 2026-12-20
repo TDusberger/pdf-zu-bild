@@ -83,12 +83,13 @@ export const HTML: Htmltexte = {
   favAendernTitel: "Bitte einen eigenen Unterordner wählen, z. B. Dokumente\\Vorlagen.",
   favUnterordner: "Bitte einen eigenen Unterordner wählen, z.&nbsp;B. <b>Dokumente\\Vorlagen</b> – Hauptordner wie <i>Dokumente</i> lässt der Browser nicht zu.",
   // Fußzeile wie www.dusberger.com (© Jahr, Impressum, Datenschutz) plus Lizenzen und der eigene Satz zur
-  // lokalen Verarbeitung. {{jahr}}, {{lizenztext}}, {{lizenzInter}} und {{lizenzSourceSerif}} setzt der
-  // Build ein (vite.config.ts).
+  // lokalen Verarbeitung. {{jahr}}, {{lizenztext}}, {{lizenzInter}}, {{lizenzSourceSerif}} und {{quellcode}}
+  // (Link „Quellcode (MIT)“, Adresse aus dem Kopf-Modul apps.ts) setzt der Build ein (vite.config.ts).
   fuss: `<footer class="fuss fuss-web">
     <div class="fuss__innen">
       <div class="fuss__links">
         <p class="fuss__text"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/><path d="M12 14.5v2"/></svg><span>Verarbeitung lokal im Browser – keine Übertragung, kein Tracking.</span></p>
+        <div class="fuss__offen">
         <details id="lizenzen" class="lizenzen">
           <summary>Lizenzen</summary>
           <ul class="lizenzliste">
@@ -102,6 +103,8 @@ export const HTML: Htmltexte = {
           </ul>
           <p>Weitere Abhängigkeiten sind im ausgelieferten Code nicht enthalten.</p>
         </details>
+        {{quellcode}}
+        </div>
       </div>
       <div class="fuss__rechts">
         <p class="fuss__copy">© {{jahr}} Thorsten Dusberger</p>

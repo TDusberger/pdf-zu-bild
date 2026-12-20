@@ -4,7 +4,7 @@ import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { HTML } from "./src/texte.ts";
 // Gemeinsame Kopfleiste (Kopie aus ../dusberger-com, nicht von Hand ändern) – für {{kopfleiste}}
-import { kopfHtml } from "./src/gemeinsam/kopf/kopf.ts";
+import { kopfHtml, quellcodeLinkHtml } from "./src/gemeinsam/kopf/kopf.ts";
 
 const WURZEL = import.meta.dirname;
 
@@ -52,6 +52,8 @@ function texteEinsetzen(): Plugin {
     kopfleiste: kopfHtml({ sprache: "de", aktuell: "pdf-zu-bild" }),
     // Jahr in der Fußzeile („© <Jahr> Thorsten Dusberger“), beim Build eingesetzt wie auf der Startseite
     jahr: String(new Date().getFullYear()),
+    // Link „Quellcode (MIT)“ auf das öffentliche Repository (Adresse aus apps.ts)
+    quellcode: quellcodeLinkHtml("pdf-zu-bild"),
   };
   const ersetzen = (s: string): string =>
     s.replace(/\{\{(\w+)\}\}/g, (m, k: string) => {

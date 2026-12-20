@@ -44,6 +44,7 @@ const ERLAUBTE_LINKS = [
   "https://www.dusberger.com/", "https://www.dusberger.com/#werkzeuge", "https://www.dusberger.com/#ueber", "https://www.dusberger.com/#kontakt",
   "https://www.dusberger.com/impressum/", "https://www.dusberger.com/datenschutz/",
   ...APPS.filter((a) => a.status === "live").map((a) => a.url),
+  ...APPS.filter((a) => a.status === "live" && a.quellcode).map((a) => a.quellcode),
 ];
 
 // ---- 1) externe Ressourcen ----

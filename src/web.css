@@ -209,6 +209,11 @@ select, input[type="number"] { color: var(--text); }
 .fuss-web .fuss__nav a:hover, .fuss-web .lizenzen > summary:hover { color: var(--kupfer-hell); }
 .fuss-web .lizenzen { margin-top: 0; }
 .fuss-web .lizenzen > summary { cursor: pointer; width: max-content; }
+/* „Lizenzen“ und „Quellcode (MIT)“ nebeneinander; geöffnete Lizenzen nehmen die ganze Breite */
+.fuss__offen { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 20px; }
+.fuss-web .lizenzen[open] { flex-basis: 100%; }
+.fuss-web .fuss__quellcode { display: inline-flex; align-items: center; min-height: 44px; color: var(--petrol-text); text-decoration: underline; text-underline-offset: 0.18em; }
+.fuss-web .fuss__quellcode:hover { color: var(--kupfer-hell); }
 .fuss-web .lizenzen p { max-width: 70ch; margin: 0 0 6px; color: var(--weiss); }
 .lizenzliste { margin: 4px 0 12px; padding-left: 20px; display: flex; flex-direction: column; gap: 10px; }
 .fuss-web .lizenztext { background: var(--karte); color: var(--text); border-color: var(--rand); }

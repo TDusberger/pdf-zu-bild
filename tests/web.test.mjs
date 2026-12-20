@@ -251,8 +251,31 @@ export async function ausfuehren() {
       /Unterordner/.test(einr) && /Browser-Einstellungen/.test(einr) && /Favoriten/.test(einr));
     await p.click("#einrichtung > summary");
     const links = await p.$$eval(".fuss a", (l) => l.map((a) => `${a.textContent}=${a.getAttribute("href")}`));
-    g.pruefe("Fußzeile: Impressum und Datenschutz zeigen auf https://www.dusberger.com/…",
-      links.join() === `Impressum=${IMPRESSUM},Datenschutz=${DATENSCHUTZ}`, links.join());
+    const { APPS } = await import("../src/gemeinsam/kopf/apps.ts");
+    const repo = APPS.find((a) => a.id === "pdf-zu-bild").quellcode;
+    g.pruefe("Fußzeile: „Quellcode (MIT)“ (Repository aus apps.ts), Impressum und Datenschutz zeigen auf https://www.dusberger.com/…",
+      repo === "https://github.com/TDusberger/pdf-zu-bild" && links.join() === `Quellcode (MIT)=${repo},Impressum=${IMPRESSUM},Datenschutz=${DATENSCHUTZ}`, links.join());
+    {
+      // Auftrag 09: direkt nach „Lizenzen“, selber Tab, rel="noopener", Ziel ≥ 44 px, Kontrast in beiden Schemata
+      const q = await p.$eval(".fuss a.fuss__quellcode", (a) => ({ target: a.getAttribute("target"), rel: a.rel, nach: a.previousElementSibling?.id, h: a.getBoundingClientRect().height }));
+      g.pruefe("Fußzeile: „Quellcode (MIT)“ direkt nach „Lizenzen“, selber Tab, rel=\"noopener\", Ziel ≥ 44 px",
+        q.target === null && q.rel === "noopener" && q.nach === "lizenzen" && q.h >= 44, JSON.stringify(q));
+      const vorher = await p.evaluate(() => document.documentElement.getAttribute("data-farbschema"));
+      for (const schema of ["dunkel", "hell"]) {
+        const k = await p.evaluate((s) => {
+          document.documentElement.setAttribute("data-farbschema", s);
+          const rgb = (c) => c.match(/[\d.]+/g).slice(0, 3).map(Number);
+          const lum = (c) => { const k = c.map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * k[0] + 0.7152 * k[1] + 0.0722 * k[2]; };
+          let e = document.querySelector(".fuss__quellcode"), hg = "rgba(0, 0, 0, 0)";
+          const fg = getComputedStyle(e).color;
+          while (e && /rgba\(0, 0, 0, 0\)|transparent/.test(hg)) { hg = getComputedStyle(e).backgroundColor; e = e.parentElement; }
+          const [a, b] = [lum(rgb(fg)), lum(rgb(hg))].sort((x, y) => y - x);
+          return { fg, hg, k: (a + 0.05) / (b + 0.05) };
+        }, schema);
+        g.pruefe(`${schema === "hell" ? "Hell" : "Dunkel"}: „Quellcode (MIT)“ Kontrast ≥ 4,5:1 (${k.fg} auf ${k.hg}: ${k.k.toFixed(2)}:1)`, k.k >= 4.5);
+      }
+      await p.evaluate((v) => v === null ? document.documentElement.removeAttribute("data-farbschema") : document.documentElement.setAttribute("data-farbschema", v), vorher);
+    }
     g.pruefe("Fußzeile: Hinweis lokale Verarbeitung", /keine Übertragung, kein Tracking/.test(await p.textContent(".fuss")));
     await p.click("#lizenzen > summary");
     const liz = await p.textContent("#lizenzen");
@@ -314,6 +337,9 @@ export async function ausfuehren() {
     // Lizenzen zuklappen: der aufgeklappte, scrollbare Lizenztext wäre sonst selbst das nächste Tab-Ziel
     if (await p.$eval("#lizenzen", (d) => d.open)) await p.click("#lizenzen > summary");
     await p.locator("#lizenzen > summary").focus();
+    await p.keyboard.press("Tab");
+    const fq = await p.evaluate(() => { const a = document.activeElement, s = getComputedStyle(a); return { text: a.textContent.trim(), stil: s.outlineStyle, farbe: s.outlineColor, breite: parseFloat(s.outlineWidth) }; });
+    g.pruefe("Fußzeile: nach „Lizenzen“ folgt per Tab „Quellcode (MIT)“ mit sichtbarem Fokusrahmen (≥ 2 px, helles Kupfer)", fq.text === "Quellcode (MIT)" && fq.stil === "solid" && fq.breite >= 2 && fq.farbe === "rgb(232, 185, 138)", JSON.stringify(fq));
     await p.keyboard.press("Tab");
     const fokus = await p.evaluate(() => { const a = document.activeElement, s = getComputedStyle(a); return { text: a.textContent.trim(), stil: s.outlineStyle, farbe: s.outlineColor, breite: parseFloat(s.outlineWidth) }; });
     g.pruefe("Fokusrahmen (Tastatur) auf Petrol in hellem Kupfer (#E8B98A), mindestens 2 px", fokus.text === "Impressum" && fokus.stil === "solid" && fokus.farbe === "rgb(232, 185, 138)" && fokus.breite >= 2, JSON.stringify(fokus));

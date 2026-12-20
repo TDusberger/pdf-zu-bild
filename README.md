@@ -1,5 +1,7 @@
 # PDF zu Bild
 
+Zum Ausprobieren: [pdf.dusberger.com](https://pdf.dusberger.com) – weitere Werkzeuge finden Sie auf [www.dusberger.com](https://www.dusberger.com).
+
 Werkzeug für **https://pdf.dusberger.com/**, das PDF-Seiten in PNG-Bilder umwandelt – etwa um sie in Briefe, Word-Dokumente oder E-Mails einzufügen, die nur Bilder akzeptieren. Die Verarbeitung läuft vollständig im Browser (pdf.js): Es gibt keinen Server-Code, keine Uploads, kein Tracking. Nach dem ersten Besuch funktioniert das Werkzeug auch offline (Service Worker).
 
 ## Bedienung
