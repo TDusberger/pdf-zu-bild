@@ -136,6 +136,31 @@ export async function ausfuehren() {
       await ctx.close();
     }
 
+    // Bündig in beiden Schemata. 375 px mit hohem Fenster: Der Inhalt ohne PDF ist dort gut 900 px hoch,
+    // in üblichen Handyhöhen wäre es kein kurzer Inhalt.
+    for (const schema of ["dunkel", "hell"]) {
+      const { ctx, befund } = await kontext(schema);
+      const p = await ctx.newPage();
+      for (const [w, h] of [[375, 1600], [1280, 900], [1920, 1080]]) {
+        await p.setViewportSize({ width: w, height: h });
+        await p.goto(start);
+        await p.evaluate(() => document.fonts.ready);
+        await bilder(p);
+        const m = await p.evaluate(() => {
+          const r = (q) => { const b = document.querySelector(q).getBoundingClientRect(); return { oben: b.top, unten: b.bottom, hoehe: b.height }; };
+          const main = document.querySelector("main");
+          const inhaltEnde = Math.max(...[...main.children].filter((e) => e.getClientRects().length).map((e) => e.getBoundingClientRect().bottom));
+          return { schema: document.documentElement.dataset.farbschema === "hell" ? "hell" : "dunkel", vh: innerHeight, seite: document.documentElement.scrollHeight,
+            inhaltEnde, html: r("html"), body: r("body"), leiste: r(".dk-kopf"), main: r("main"), fuss: r(".fuss") };
+        });
+        // Freier Platz über der Fußzeile belegt, dass der Inhalt wirklich kurz ist (nicht zufällig passend)
+        g.pruefe(`${schema} ${w}×${h} ohne PDF: Fußzeile bündig mit dem Fensterrand (Abstand ${(m.vh - m.fuss.unten).toFixed(1)} px, höchstens 1), kein Scrollen`,
+          m.schema === schema && Math.abs(m.vh - m.fuss.unten) <= 1 && m.seite <= m.vh + 1 && m.inhaltEnde < m.fuss.oben - 24, JSON.stringify(m));
+      }
+      g.pruefe(`${schema}: Fußzeile bündig – keine CSP-Verstöße, Skriptfehler oder fremden Anfragen`, befundOk(befund), befundText(befund));
+      await ctx.close();
+    }
+
     // ---------- 3. Name auf dem Handy ----------
     g.abschnitt("Name in der Kopfleiste: unter 430 px nur „Dusberger“, nichts abgeschnitten, eine Zeile mit „Menü“");
     {

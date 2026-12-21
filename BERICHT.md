@@ -1,3 +1,54 @@
+# Bericht – Fußzeile bei kurzem Inhalt nicht am unteren Fensterrand
+
+Stand: 21.12.2026 · `npm test` grün (**209 bestanden, 0 fehlgeschlagen**) · nicht committet
+
+## Ergebnis
+
+**Der Fehler steckt nicht im aktuellen Quelltext. Auf pdf.dusberger.com läuft ein älterer Build.** Dessen CSS enthält die Regeln für `body` und `main` noch nicht. Mit dem Stand im Repository (d0c598e) schließt die Fußzeile bündig ab. Am CSS wurde deshalb nichts geändert. Behoben ist der Fehler auf der Seite erst, wenn der aktuelle Stand veröffentlicht ist.
+
+## Messung
+
+Edge, ohne PDF, Service Worker blockiert, Werte in px. Hell und dunkel ergeben bei diesen Größen dieselben Werte.
+
+| | lokal 1280×900 | live 1280×900 | lokal 1920×1080 | live 1920×1080 |
+|---|---|---|---|---|
+| Höhe `html` und `body` | 900 | 712,4 | 1080 | 713,3 |
+| Höhe Kopfleiste (`.dk-kopf`) | 100 | 100 | 100 | 100 |
+| Höhe Seitenkopf (`.kopf`) | 155,4 | 155,4 | 156,3 | 156,3 |
+| Höhe `main` | 504,6 | 317 | 683,7 | 317 |
+| Unterkante `.fuss` | 900 | 712,4 | 1080 | 713,3 |
+| **Abstand zum Fensterrand** | **0** | **187,6** | **0** | **366,7** |
+| `body`: `display` / `min-height` | flex / 900 px | block / 0 | flex / 1080 px | block / 0 |
+
+Der Abstand hängt von der Fensterhöhe ab. Die gemeldeten rund 100 px passen zu einem Fenster von etwa 810 px Höhe.
+
+## Ursache
+
+- Live wird `assets/index-D1RWn-9W.css` ausgeliefert, der aktuelle Build erzeugt `assets/index-KZbuWuxO.css`.
+- Im Live-Stand fehlen auch die mitlaufende Kopfleiste, der Knopf „Nach oben“ und der Link „Quellcode (MIT)“.
+- Der alte Stand kommt vom Server, nicht aus dem Service Worker: Ein Abruf mit `curl` liefert dieselben alten Dateien.
+- Der aktuelle Stand liegt auf GitHub (`origin/master` = d0c598e), und Vercel hat ihn laut GitHub-Status am 20.12.2026 um 19:28 UTC erfolgreich gebaut. Die Domain zeigt trotzdem noch auf einen älteren Build; `/assets/index-KZbuWuxO.css` liefert dort 404. Auch `pdf-zu-bild.vercel.app` liefert den alten Stand.
+- Vermutung, von hier aus nicht prüfbar: Das Deployment ist nur eine Vorschau (z. B. weil der Production Branch nicht `master` ist), oder die Produktion ist nach einem Rollback auf einen älteren Stand festgelegt.
+
+Die vermuteten Ursachen treffen nicht zu: Kopfleiste, `main` und Fußzeile sind direkte Kinder von `body`, die Kopfleiste liegt im Seitenfluss (`position: sticky`), und `kopf.css` überschreibt die Regeln nicht.
+
+## Geändert
+
+- `tests/feinheiten.test.mjs`: neue Prüfung, dass die Fußzeile ohne PDF bündig abschließt (Toleranz 1 px), in hell und dunkel bei 375×1600, 1280×900 und 1920×1080. Bei 375 px Breite ist das Fenster so hoch, weil der Inhalt dort schon ohne PDF gut 900 px braucht. In üblichen Handyhöhen steht die Fußzeile deshalb am Seitenende.
+- `README.md`: Testbeschreibung ergänzt.
+- `src/` ist unverändert, auch `src/gemeinsam/kopf`.
+
+**Gegenprobe:** Ohne die Flex-Regel für `body` im Build schlagen alle sechs neuen Fälle fehl, mit denselben Abständen wie live (187,6 und 366,7 px). Danach wurde der Build wiederhergestellt.
+
+**Langer Inhalt:** Mit 24-seitigem PDF steht die Fußzeile am Seitenende, und die mitlaufende Kopfleiste funktioniert. Das prüfen die vorhandenen Tests.
+
+## Offen
+
+1. Im Vercel-Projekt das Deployment zu d0c598e öffnen: Steht dort „Preview“ oder „Production“? Dann den Production Branch auf `master` prüfen und das Deployment zur Produktion machen („Promote to Production“).
+2. Danach kontrollieren, dass `https://pdf.dusberger.com/` nicht mehr auf `index-D1RWn-9W.css` verweist. Wer die Seite schon besucht hat, bekommt die neue Version wegen des Service Workers erst, nachdem alle Tabs der Seite geschlossen und neu geöffnet wurden.
+
+---
+
 # Ergebnisbericht – Web-Variante auf Vercel (https://pdf.dusberger.com/)
 
 Stand: 28.11.2026 · `npm run build:web` grün · Web-Gruppe in `npm test` grün (**50 bestanden, 0 fehlgeschlagen**)
