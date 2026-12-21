@@ -18,6 +18,20 @@ Werkzeug für **https://pdf.dusberger.com/**, das PDF-Seiten in PNG-Bilder umwan
 4. **Alle Seiten speichern** speichert jede Seite als eigene PNG-Datei. Edge/Chrome fragen dabei nach einem Zielordner; ist das nicht möglich, landen die Dateien im Download-Ordner (ggf. „Mehrere Downloads zulassen“ bestätigen).
 5. Seiten über die Kästchen auswählen, dann **Auswahl kopieren** bzw. **Auswahl speichern**. Mit **„Ausgewählte Seiten untereinander zu einem Bild zusammenfügen“** entsteht daraus ein einziges Bild (`<pdfname>_S01-S03.png`).
 
+### Schwärzen
+
+- **Von Hand:** Auf der Seite **Schwärzen** klicken und mit Maus oder Finger ein Rechteck aufziehen. Es lässt sich verschieben, an den Ecken in der Größe ändern und löschen (auch mit `Entf`). Mit der Tastatur: **Einfügen**, dann Pfeiltasten (verschieben) und Umschalt+Pfeiltasten (Größe). Auf dem Handy schaltet **Aufziehen** zwischen Zeichnen und Verschieben der Ansicht um.
+- **Vorschläge:** Beim ersten Öffnen von **Schwärzen** sucht das Tool einmal im ganzen Dokument nach Namen, Daten, Adressen, Nummern usw. **Die Vorschläge gelten erst auf den Seiten, deren Editor Sie geöffnet haben**, auch beim Blättern mit **‹** und **›**. Dort sind sie zunächst alle angenommen. **Fertig** oder `Esc` schließt den Editor, der Stand bleibt erhalten. Seiten, die nie im Editor offen waren, bleiben ungeschwärzt.
+- Jeder Vorschlag nennt Typ und Begründung und lässt sich einzeln, je Angabe oder je Typ zurücknehmen und wieder annehmen; die letzten beiden wirken auf alle bereits geöffneten Seiten. **Erneut suchen** wiederholt die Suche; Zurückgenommenes und Rechtecke von Hand bleiben, wie sie sind.
+- Der Knopf an jeder Seite zeigt, wie viele Schwärzungen dort gelten (z. B. **6 Schwärzungen – bearbeiten**). Über den Seiten steht, welche Seiten geschwärzt sind und welche nicht.
+- **Warnung:** Sind beim Kopieren oder Speichern mehrerer Seiten nur einige davon geschwärzt, fragt das Tool vorher nach.
+- Kopieren und Speichern brennen alle geltenden Schwärzungen deckend schwarz in die Bildpunkte ein; unter dem Balken bleibt nichts erhalten.
+- Schwärzungen gelten nur für die geladene PDF und werden nicht gespeichert.
+
+> **Vorschläge sind unvollständig.** Prüfen Sie jede Seite, bevor Sie das Ergebnis weitergeben. Nicht erkannt wird Text in Bildern und Scans („Keine Textebene“), in Stempeln, Handschrift, ausgefüllten Formularfeldern und Textanmerkungen. Der Name der PDF-Datei steht auch im Namen der gespeicherten Bilder.
+
+Die Suche läuft im Browser ([personendaten-erkennung](https://github.com/TDusberger/personendaten-erkennung)). Beim ersten Gebrauch lädt sie rund 0,8 MB Wortlisten vom selben Server, danach geht sie auch offline.
+
 ### Dokumentlisten (Edge und Chrome)
 
 - **Downloads**: PDFs aus dem verbundenen Download-Unterordner, neueste zuerst (die neueste ist markiert). Standardmäßig nur die letzten 14 Tage, mit „alle anzeigen“ alle. Die Liste aktualisiert sich alle 5 Sekunden und beim Zurückkehren ins Tool von selbst.
@@ -72,6 +86,9 @@ Technik: Vite, TypeScript (ohne Framework), [pdf.js](https://mozilla.github.io/p
 | `index.html` | Seitengerüst mit Platzhaltern `{{name}}` |
 | `src/texte.ts` | **alle** Texte: Platzhalter in `index.html` (`HTML`) und Laufzeittexte (`T`) |
 | `src/main.ts`, `src/pdf.ts`, `src/bild.ts`, `src/dokumente.ts`, `src/ordner.ts` | Programm: Seiten rendern, Bilder erzeugen, Ordnerlisten |
+| `src/zuschnitt.ts` | Ränder abschneiden, Seiten zusammenfügen (nachgeladen) |
+| `src/schwaerzen/` | Schwärzen, nachgeladen mit der ersten PDF: `text.ts` (Seitentext und Zuordnung zu Rechtecken), `vorschlaege.ts`, `modell.ts`, `editor.ts`, `index.ts` (Übersicht, Einbrennen), eigene Texte in `texte.ts` |
+| `src/lizenzen.ts` | Quellen und Lizenzen der Wortlisten in der Fußzeile, geladen beim Aufklappen |
 | `src/plattform-web.ts` | Worker-Start, Service Worker, Kopfleiste; `vite.config.ts` bindet die Datei als `#plattform` ein |
 | `src/style.css`, `src/web.css` | Grundgestaltung bzw. Rahmen, Farben und Schriften wie www.dusberger.com |
 | `src/gemeinsam/kopf/` | gemeinsame Kopfleiste (Kopie aus `../dusberger-com`, nicht von Hand ändern) |
@@ -88,7 +105,7 @@ Technik: Vite, TypeScript (ohne Framework), [pdf.js](https://mozilla.github.io/p
 npm test        # baut zuerst (pretest), dann alle automatisierten Tests
 ```
 
-Voraussetzung: Microsoft Edge ist installiert. Die Tests nutzen Playwright (`playwright-core`, devDependency) mit dem installierten Edge (`channel: 'msedge'`). Es wird kein Browser heruntergeladen. Laufzeit etwa 1 Minute. Bei einem Fehlschlag endet `npm test` mit Exit-Code 1 und listet die fehlgeschlagenen Prüfungen.
+Voraussetzung: Microsoft Edge ist installiert. Die Tests nutzen Playwright (`playwright-core`, devDependency) mit dem installierten Edge (`channel: 'msedge'`). Es wird kein Browser heruntergeladen. Laufzeit etwa 1 Minute. Die drei Gruppen laufen nebeneinander in eigenen Prozessen, eine einzelne startet `node tests/alle.mjs schwaerzen` (oder `web`, `feinheiten`). Bei einem Fehlschlag endet `npm test` mit Exit-Code 1 und listet die fehlgeschlagenen Prüfungen.
 
 **Sicherheit:** Edge läuft immer **headless**, es öffnet sich kein Fenster. Alle nativen Datei- und Ordnerdialoge (`showDirectoryPicker` usw.) sind durch Attrappen ersetzt, kein Test wartet auf Eingaben. Testdaten entstehen nur unter `tests/.tmp` (in `.gitignore`, wird bei jedem Lauf neu angelegt). Die Test-PDFs erzeugen die Tests selbst. Der headless-Edge nutzt eine eigene Zwischenablage, die Windows-Zwischenablage bleibt unberührt.
 
@@ -96,6 +113,7 @@ Voraussetzung: Microsoft Edge ist installiert. Die Tests nutzen Playwright (`pla
 |---|---|---|
 | Web-Variante (`tests/web.test.mjs`) | `http://127.0.0.1/` (lokaler Server `tests/vercel-server.mjs` liefert `dist-web` unter „/“ aus und wendet die Header aus `vercel.json` mit `@vercel/routing-utils` an, wie Vercel) | Laden, Umwandeln, Speichern, Kopieren unter **aktiver CSP** (Verstöße → Fehlschlag), PDF mit JPEG-Foto, neutrale Texte (keine Begriffe der Sperrliste in `dist-web` und in den Quelltexten), Fußzeile/Lizenzen, Service Worker registriert, Offline-Laden und -Umwandeln, Update erst beim nächsten Öffnen, Ordnerlisten mit Attrappe, Firefox/Safari nachgestellt (ohne Ordner-API, ohne `ClipboardItem`), Service Worker mit Scope „/“, Fußzeilen-Links auf https://www.dusberger.com/…, nur Anfragen nach eigenen Dateien, `vercel.json` (Build-Einstellungen, Header, Cache-Regeln, keine `.htaccess`), Farbschema, Kopfleiste |
 | Auftrag 08 (`tests/feinheiten.test.mjs`) | `http://127.0.0.1/` (wie Web-Variante) | Aufklappmenü deckend (Alpha = 1, liegt über der Überschrift), Fußzeile am unteren Fensterrand bei kurzem Inhalt (ohne PDF, 1920×950; bündig auf 1 px in hell und dunkel bei 375×1600, 1280×900 und 1920×1080) und am Seitenende bei langem (frisch erzeugte Test-PDF mit 24 Seiten; 1920×950 und 390×844), Name „Dusberger“ bei 320–430 px ohne Abschneiden, geplante Werkzeuge neutral grau mit Etikett „Bald“, mitlaufende Kopfleiste (aus-/einblenden, deckend mit Trennlinie, offenes Menü, Fokus, kein Layout-Sprung, nichts liegt darüber), Knopf „Nach oben“ (Schwellwert, Fokus auf dem Logo-Link, Kontrast, unter Dialogen, verdeckt am Seitenende nichts), reduced motion, ohne JavaScript; Bilder `tests/.tmp/a08-*.png` |
+| Schwärzen (`tests/schwaerzen.test.mjs`) | `http://127.0.0.1/` (wie Web-Variante) | Vorschläge in Test-PDFs mit erfundenen Angaben gegen Textkoordinaten und PNG-Pixel (100 und 200 dpi, mit und ohne abgeschnittene Ränder, gedrehte Seiten, veränderte Zeichen- und Wortabstände), Schwärzen mit Maus, Finger und Tastatur, alle Kopier- und Speicherwege, Zurücknehmen und Annehmen, hell/dunkel bei 375 und 1280 px, Nachladen, Offline, Update, Lizenzen, schneller Dateiwechsel; Bilder `tests/.tmp/sw-*.png` |
 
 **Nur manuell prüfbar** sind echte Ordner im Windows-Dialog: welche Ordner der Browser sperrt, der Berechtigungszustand bei einem neuen Besuch, ob ein Klick beide Ordner freigibt, die Schreibrecht-Abfrage beim Ablegen, Netzlaufwerke sowie Einfügen aus der echten Zwischenablage.
 
@@ -111,11 +129,13 @@ npm run build
 
 Der Build prüft anschließend (`scripts/check-build-web.mjs`):
 - keine externen Ressourcen und keine CDN-/Tracking-Verweise (einzige Ausnahme: die beiden Fußzeilen-Links auf Impressum und Datenschutz),
-- keine Begriffe der Sperrliste (`scripts/interne-begriffe.mjs`) in irgendeiner Datei der Ausgabe und in den Quelltexten des Projekts,
+- keine Begriffe der Sperrliste (`scripts/interne-begriffe.mjs`) in irgendeiner Datei der Ausgabe (außer `assets/erkennung/`, dort stehen allgemeine Orts- und Einrichtungswörter) und in den Quelltexten des Projekts,
 - der pdf.js-Worker liegt unverändert als eigene Datei vor,
 - die Pflichtdateien sind vollständig, `sw.js` enthält die vollständige Dateiliste,
 - es liegt **keine `.htaccess`** in `dist-web` (Abbruch, falls doch),
-- der Code enthält kein `eval` und kein `new Function`.
+- der Code enthält kein `eval` und kein `new Function`,
+- Erkennung und Wortlisten stecken nicht in den Startdateien und nicht in der Vorab-Liste des Service Workers,
+- alle Quellen der Wortlisten stehen in der Lizenzanzeige, die Lizenztexte liegen unverändert in `lizenztexte/`.
 
 ### Inhalt von `dist-web/`
 
@@ -124,6 +144,9 @@ Der Build prüft anschließend (`scripts/check-build-web.mjs`):
 | `index.html` | die Seite |
 | `assets/index-<hash>.js`, `assets/index-<hash>.css` | Programm und Gestaltung |
 | `assets/pdf.worker.min-<hash>.js` | pdf.js-Worker (unverändert, als Modul-Worker gestartet) |
+| `assets/schwaerzen-…`, `vorschlaege-…`, `zuschnitt-…`, `lizenzen-…` | nachgeladene Programmteile (vorab im Service Worker) |
+| `assets/erkennung/` | Erkennung und Wortlisten (erst beim ersten Gebrauch geladen und zwischengespeichert) |
+| `lizenztexte/` | Lizenztexte zu den Wortlisten |
 | `sw.js` | Service Worker für die Offline-Nutzung |
 | `manifest.webmanifest`, `icon.svg`, `icon-192.png`, `icon-512.png` | Web-App-Manifest und Icons (Installation als App) |
 

@@ -4,6 +4,8 @@
 //     #werkzeuge/#ueber/#kontakt, fertige Werkzeuge aus apps.ts) sowie Impressum und Datenschutz (Fußzeile)
 //  2) keine internen Begriffe (Sperrliste in scripts/interne-begriffe.mjs) – in KEINER Datei der Ausgabe
 //     und in keinem Quelltext des Projekts (ohne node_modules, dist, dist-web, tests/.tmp)
+//     Ausgenommen ist nur assets/erkennung/: Die Wortlisten aus personendaten-erkennung enthalten zwangsläufig
+//     allgemeine Orts- und Einrichtungswörter
 //  3) pdf.js-Worker als eigene, unveränderte Datei (Modul mit Export), nicht eingebettet
 //  4) Pflichtdateien: index.html, sw.js (mit vollständiger Dateiliste), Manifest, Icons;
 //     KEINE .htaccess (Hosting auf Vercel, die Header stehen in vercel.json)
@@ -14,11 +16,14 @@
 //     theme-color #030c0d (passt der Schalter an), /farbschema.js byte-gleich mit
 //     src/gemeinsam/kopf/farbschema.js und vor dem CSS eingebunden (kein Aufblitzen), Favicon „Schlüsselloch“
 //  7) gemeinsame Kopfleiste: Kopie src/gemeinsam/kopf unverändert (Prüfsumme), Kopfleiste eingesetzt
+//  8) Schwärzen: Erkennung und Wortlisten nur nachgeladen (nicht in Startdateien und Precache), Quellen der
+//     Wortlisten vollständig in der Anzeige „Lizenzen“, Lizenztexte aus dem Paket unverändert mitgeliefert
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { anzahlExporte } from "../src/workerMuster.ts";
 import { APPS } from "../src/gemeinsam/kopf/apps.ts";
 import { pruefsummePruefen } from "../src/gemeinsam/kopf/pruefsumme.mjs";
+import { QUELLEN } from "personendaten-erkennung/quellen";
 import { interneBegriffeZaehlen, quelltexteDurchsuchen } from "./interne-begriffe.mjs";
 
 const OUT = "dist-web";
@@ -38,6 +43,7 @@ const dateien = [];
     else dateien.push(relative(OUT, p).replaceAll("\\", "/"));
   }
 })(OUT);
+const nachladen = (d) => /^(assets\/erkennung|lizenztexte)\//.test(d);
 const text = (d) => readFileSync(join(OUT, d), "utf8");
 const istText = (d) => /\.(html|js|mjs|css|webmanifest|svg|json|txt)$|(^|\/)\.htaccess$/.test(d);
 const ERLAUBTE_LINKS = [
@@ -68,7 +74,7 @@ for (const d of dateien.filter(istText)) {
 }
 
 // ---- 2) interne Begriffe ----
-for (const d of dateien.filter(istText)) {
+for (const d of dateien.filter((d) => istText(d) && !d.startsWith("assets/erkennung/"))) {
   const n = interneBegriffeZaehlen(text(d));
   if (n) fehler(`${d}: enthält ${n}× einen internen Begriff (Sperrliste scripts/interne-begriffe.mjs)`);
 }
@@ -96,11 +102,13 @@ for (const d of dateien.filter((d) => d.split("/").pop() === ".htaccess")) {
 }
 if (dateien.includes("sw.js")) {
   const sw = text("sw.js");
-  const m = /const DATEIEN = (\[.*?\]);/.exec(sw);
-  const liste = m ? JSON.parse(m[1]) : [];
   const erwartet = dateien.filter((d) => d !== "sw.js" && !d.split("/").pop().startsWith("."));
-  const fehlend = erwartet.filter((d) => !liste.includes(d));
-  if (!m || fehlend.length || liste.length !== erwartet.length) fehler(`sw.js: Dateiliste unvollständig (${fehlend.join(", ")})`);
+  for (const [name, soll] of [["DATEIEN", erwartet.filter((d) => !nachladen(d))], ["NACHLADEN", erwartet.filter(nachladen)]]) {
+    const m = new RegExp(`const ${name} = (\\[.*?\\]);`).exec(sw);
+    const liste = m ? JSON.parse(m[1]) : [];
+    const fehlend = soll.filter((d) => !liste.includes(d));
+    if (!m || fehlend.length || liste.length !== soll.length) fehler(`sw.js: Dateiliste ${name} stimmt nicht (es fehlen: ${fehlend.join(", ") || "–"})`);
+  }
 }
 
 // ---- 5) eval ----
@@ -122,6 +130,7 @@ if ((webHtml.match(/<meta name="theme-color"/g) ?? []).length !== 1 || !/<meta n
 for (const d of dateien.filter((d) => /\.css$/.test(d))) {
   const css = text(d);
   if (/prefers-color-scheme/.test(css)) fehler(`${d}: prefers-color-scheme darf das Farbschema nicht mehr bestimmen (Standard ist dunkel)`);
+  if (/^assets\/schwaerzen-/.test(d)) continue; // nachgeladener Teil, nutzt die Farben der Startdatei
   if (!/color-scheme:\s*light/.test(css)) fehler(`${d}: color-scheme: light fehlt`);
   // Minifiziert: :root:not([data-farbschema=hell]){…}
   const dunkel = [...css.matchAll(/:root:not\(\[data-farbschema="?hell"?\]\)\s*\{([^}]*)\}/g)].map((m) => m[1]);
@@ -148,6 +157,30 @@ for (const f of pruefsummePruefen("src/gemeinsam/kopf")) fehler(`src/gemeinsam/k
 if ((webHtml.match(/<header class="dk-kopf"/g) ?? []).length !== 1 || !webHtml.includes('id="vollmenue"')) fehler("index.html: gemeinsame Kopfleiste (header.dk-kopf und #vollmenue) fehlt");
 if (/class="leiste"|schema-schalter|schema-knopf/.test(webHtml)) fehler("index.html: alte eigene Kopfleiste bzw. eigener Schalter noch vorhanden");
 
+// ---- 8) Schwärzen: Nachladen und Lizenzen ----
+const erkennung = dateien.filter((d) => d.startsWith("assets/erkennung/"));
+if (erkennung.length < 2) fehler("assets/erkennung/: Erkennung und Wortlisten fehlen");
+const startDateien = [...webHtml.matchAll(/(?:src|href)="\/(assets\/[^"]+\.(?:js|css))"/g)].map((m) => m[1]);
+for (const d of startDateien.filter((d) => d.endsWith(".js"))) {
+  // Feste Einbindung (import … from "…") würde die Erkennung mit der Seite laden; erlaubt ist nur import()
+  if (/\bfrom\s*["'`][^"'`]*erkennung\//.test(text(d)) || /Mod 97|ladeWoerterbuecher/.test(text(d))) fehler(`${d}: Erkennung steckt in der Startdatei`);
+}
+const lizenzDatei = dateien.find((d) => /^assets\/lizenzen-[\w-]+\.js$/.test(d));
+if (!lizenzDatei || !/\.\/lizenzen-[\w-]+\.js/.test(startDateien.filter((d) => d.endsWith(".js")).map(text).join(""))) fehler("Lizenzen der Wortlisten (src/lizenzen.ts) fehlen oder werden nicht geladen");
+else {
+  const s = text(lizenzDatei);
+  for (const q of QUELLEN) for (const feld of ["was", "quelle", "stand", "lizenz", "url", "lizenztext"]) {
+    if (q[feld] && !s.includes(q[feld])) fehler(`${lizenzDatei}: Angabe „${feld}“ zu „${q.was}“ fehlt`);
+  }
+}
+const paket = "node_modules/personendaten-erkennung";
+const lizenztexte = [...readdirSync(`${paket}/lizenztexte`).map((d) => [d, `${paket}/lizenztexte/${d}`]), ["personendaten-erkennung-LICENSE.txt", `${paket}/LICENSE`]];
+for (const [name, quelle] of lizenztexte) {
+  if (!dateien.includes(`lizenztexte/${name}`)) fehler(`Lizenztext fehlt: lizenztexte/${name}`);
+  else if (!readFileSync(join(OUT, "lizenztexte", name)).equals(readFileSync(quelle))) fehler(`lizenztexte/${name}: weicht vom Original im Paket ab`);
+}
+for (const q of QUELLEN) if (q.lizenztext && !dateien.includes(`lizenztexte/${q.lizenztext}`)) fehler(`„${q.was}“ verweist auf fehlenden Lizenztext ${q.lizenztext}`);
+
 const kb = Math.round(dateien.reduce((s, d) => s + statSync(join(OUT, d)).size, 0) / 1024);
 if (probleme.length) {
   console.error(`✗ ${OUT}/ (${dateien.length} Dateien, ${kb} KB) – Prüfung fehlgeschlagen:\n  ` + probleme.join("\n  "));
@@ -155,5 +188,5 @@ if (probleme.length) {
 }
 console.log(
   `✓ ${OUT}/ (${dateien.length} Dateien, ${kb} KB): keine externen Ressourcen, keine internen Begriffe, ` +
-    `Worker als eigene Datei (${worker[0]}), Service Worker mit vollständiger Dateiliste, kein eval, Schriften und Lizenzen, Farbschema (Standard dunkel), gemeinsame Kopfleiste.`,
+    `Worker als eigene Datei (${worker[0]}), Service Worker mit vollständiger Dateiliste, kein eval, Schriften und Lizenzen, Farbschema (Standard dunkel), gemeinsame Kopfleiste, Wortlisten nur nachgeladen, deren Lizenzen vollständig.`,
 );

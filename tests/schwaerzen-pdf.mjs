@@ -1,0 +1,94 @@
+// Test-PDFs für das Schwärzen. Alle Personen und Angaben sind erfunden.
+//  - Edge-Druck (eingebettete Teilschriften): voll; „nur“ (dieselbe Seite, aber alles andere weiß: zeigt genau die
+//    Pixel, die abgedeckt sein müssen); „text“ (alles andere unsichtbar: nur diese Wörter in der Textebene)
+//  - von Hand geschriebenes PDF (Helvetica): Zeichenabstand, Wortabstand, Schriftbreite, gedrehte Seite, Formularfeld
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { TMP } from "./hilfen.mjs";
+
+export const ANGABEN = [
+  "Ludwig Brandstätter", "14.03.1958", "Lindenweg 12", "34117", "Kassel", "0561 1234567", "4711882", "DE02 1203 0000 0000 2020 51", "03.02.2026", "Brandstätter",
+];
+const p = (t) => `<span class="p">${t}</span>`;
+const zeile = (name, wert) => `<div><span class="f">${name}</span>${wert}</div>`;
+const SEITEN = `<h1>Entlassungsbericht</h1>
+  ${zeile("Name:", p("Ludwig Brandstätter"))}${zeile("Geburtsdatum:", p("14.03.1958"))}
+  ${zeile("Anschrift:", `${p("Lindenweg 12")}, ${p("34117")} ${p("Kassel")}`)}${zeile("Telefon:", p("0561 1234567"))}
+  ${zeile("Fallnummer:", p("4711882"))}${zeile("IBAN:", p("DE02 1203 0000 0000 2020 51"))}
+  <p>Sehr geehrte Kollegin, sehr geehrter Kollege, wir berichten über Herrn ${p("Ludwig")}<br>${p("Brandstätter")}, der sich am ${p("03.02.2026")} in der Ambulanz vorstellte.</p>
+  <p class="j">Der Patient klagte seit drei Tagen über Husten und Fieber. Die Blutwerte waren unauffällig, daher wurde Herr ${p("Brandstätter")} am selben Tag wieder entlassen. Eine Kontrolle wurde empfohlen, falls die Beschwerden anhalten.</p>
+  <div class="u"></div><p>Verlauf: Herr ${p("Brandstätter")} erschien zur Kontrolle und war beschwerdefrei.</p>
+  <div class="u"></div><div class="bild"></div>`;
+
+// Lebenslauf im üblichen Aufbau: Name allein als Überschrift, Kontaktzeile, Zeitraum links, Arbeitgeber und Ort rechts
+const LEBENSLAUF = `<h1>Henrike Falkenrath</h1><h2>Dr. med. Henrike Falkenrath, Fachärztin für Innere Medizin</h2>
+  <p>Ahornstraße 27, 35037 Marburg<br>Telefon 06421 5550123 · Mobil 0151 23456789<br>henrike.falkenrath@example.org</p>
+  <h3>Persönliche Angaben</h3>
+  ${zeile("Geburtsdatum", "22.07.1984")}${zeile("Geburtsort", "Gießen")}${zeile("Familienstand", "verheiratet, zwei Kinder")}${zeile("Staatsangehörigkeit", "deutsch")}
+  <h3>Berufserfahrung</h3>
+  ${zeile("04/2019 – heute", "Oberärztin, Krankenhaus Lahnblick, Marburg")}${zeile("01/2013 – 03/2019", "Assistenzärztin, Klinik am Schlosspark, Kassel")}
+  ${zeile("2011 – 2012", "Wissenschaftliche Mitarbeiterin, Institut Rosenhain, Gießen")}
+  <h3>Ausbildung</h3>
+  ${zeile("10/2004 – 11/2010", "Medizinstudium, Philipps-Universität Marburg")}${zeile("2003", "Abitur, Elisabethschule Marburg")}
+  <h3>Referenz</h3><p>Prof. Dr. Joachim Wendelstein, Krankenhaus Lahnblick</p>
+  <p>Marburg, 12.01.2026</p><p>Henrike Falkenrath</p>`;
+
+export async function druckPdfs(browser) {
+  const ordner = join(TMP, "fixtures");
+  mkdirSync(ordner, { recursive: true });
+  const seite = await browser.newPage();
+  const aus = {};
+  for (const [name, css] of Object.entries({
+    voll: "", nur: "*{color:#fff} .p{color:#000} .bild{background:none!important}", text: "body{visibility:hidden} .p{visibility:visible}",
+  })) {
+    await seite.setContent(`<style>@page{size:A4;margin:25mm}body{margin:0;font:12pt Arial;color:#000}h1{font:18pt Georgia}.f{display:inline-block;width:45mm}
+      .j{text-align:justify}.u{break-after:page}.bild{width:80mm;height:40mm;background:#36c}${css}</style>${SEITEN}`);
+    aus[name] = join(ordner, `schwaerzen-${name}.pdf`);
+    writeFileSync(aus[name], await seite.pdf({ preferCSSPageSize: true, printBackground: true }));
+  }
+  await seite.setContent(`<style>@page{size:A4;margin:25mm}body{margin:0;font:11pt Arial}.f{display:inline-block;width:45mm}</style>${LEBENSLAUF}`);
+  aus.lebenslauf = join(ordner, "schwaerzen-lebenslauf.pdf");
+  writeFileSync(aus.lebenslauf, await seite.pdf({ preferCSSPageSize: true }));
+  await seite.setContent("<p>Der Tisch ist rund und das Wetter war gestern schön.</p>");
+  aus.leer = join(ordner, "schwaerzen-leer.pdf");
+  writeFileSync(aus.leer, await seite.pdf({ format: "A4" }));
+  await seite.close();
+  return aus;
+}
+
+/** Zeilen mit [[…]] um die Angaben. nur = true zeichnet alles andere unsichtbar (Tr 3), Positionen bleiben gleich. */
+const HAND = [
+  { vor: "1.2 Tc", dreh: 90 }, { vor: "7 Tw", dreh: 0 }, { vor: "70 Tz", dreh: 270 }, { vor: "", dreh: 0, feld: true },
+];
+const HANDTEXT = "Wir sahen Herrn [[Anton Kowalski]] am [[05.06.2025]] in der Ambulanz.";
+export function handPdf(nur) {
+  const teile = [];
+  const objekt = (s) => teile.push(s) + 0; // Nummer ab 1
+  const strom = (s) => `<< /Length ${s.length} >>\nstream\n${s}\nendstream`;
+  objekt(""); objekt(""); // 1 Katalog, 2 Seitenbaum
+  const schrift = objekt("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>");
+  const seiten = [], felder = [];
+  for (const { vor, dreh, feld } of HAND) {
+    const text = nur
+      ? HANDTEXT.split(/\[\[|\]\]/).map((t, i) => `${i % 2 ? 0 : 3} Tr (${t}) Tj`).join(" ")
+      : `(${HANDTEXT.replace(/\[\[|\]\]/g, "")}) Tj`;
+    const inhalt = objekt(strom(`BT /F1 12 Tf ${vor} 40 200 Td ${text} ET`));
+    let anmerkung = "";
+    if (feld) {
+      const f = objekt(`<< /Type /Annot /Subtype /Widget /FT /Tx /T (ort) /V (Musterwert) /DA (/F1 12 Tf 0 g) /Rect [40 100 200 120] /F 4 >>`);
+      felder.push(f);
+      anmerkung = `/Annots [${f} 0 R]`;
+    }
+    seiten.push(objekt(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 500 300] /Rotate ${dreh} /Resources << /Font << /F1 ${schrift} 0 R >> >> /Contents ${inhalt} 0 R ${anmerkung} >>`));
+  }
+  teile[0] = `<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [${felder.map((f) => `${f} 0 R`).join(" ")}] /DR << /Font << /F1 ${schrift} 0 R >> >> >> >>`;
+  teile[1] = `<< /Type /Pages /Count ${seiten.length} /Kids [${seiten.map((s) => `${s} 0 R`).join(" ")}] >>`;
+  let pdf = "%PDF-1.7\n";
+  const orte = teile.map((t, i) => { const o = pdf.length; pdf += `${i + 1} 0 obj\n${t}\nendobj\n`; return o; });
+  const xref = pdf.length;
+  pdf += `xref\n0 ${teile.length + 1}\n0000000000 65535 f \n${orte.map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("")}` +
+    `trailer\n<< /Size ${teile.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  const ziel = join(TMP, "fixtures", `hand-${nur ? "nur" : "voll"}.pdf`);
+  writeFileSync(ziel, pdf, "latin1");
+  return ziel;
+}

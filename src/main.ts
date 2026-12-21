@@ -1,6 +1,6 @@
 import "./style.css";
 import { pdfOeffnen, seiteRendern, type GeoeffnetesPdf, type PDFDocumentProxy } from "./pdf";
-import { alsPngBlob, raenderAbschneiden, untereinander } from "./bild";
+import { alsPngBlob } from "./bild";
 import { dokumenteStarten } from "./dokumente";
 import { plattformStarten } from "#plattform";
 import { T } from "./texte";
@@ -37,6 +37,8 @@ let pdfName = "dokument";
 let seiten: Seite[] = [];
 let ladeLauf = 0; // erhöht sich bei jedem neuen PDF, um alte Vorschau-Läufe abzubrechen
 let beschaeftigt = false;
+// Schwärzen (src/schwaerzen/) ist ein eigener Programmteil und wird erst mit der ersten PDF geladen
+let schwaerzen: typeof import("./schwaerzen") | null = null;
 
 // ---------- Meldungen ----------
 let meldungTimer = 0;
@@ -108,7 +110,8 @@ async function seitenBild(nr: number, e: Einstellungen): Promise<{ bild: HTMLCan
   const breite72 = seite.getViewport({ scale: 1 }).width;
   const faktor = e.zielbreite ? e.zielbreite / breite72 : e.dpi / 72;
   let bild = await seiteRendern(seite, faktor);
-  if (e.zuschneiden) bild = raenderAbschneiden(bild, Math.max(1, Math.round(pxProMm(faktor)))); // ca. 1 mm Rand
+  schwaerzen?.einbrennen(nr, bild, seite.getViewport({ scale: faktor })); // vor dem Zuschneiden: Koordinaten der vollen Seite
+  if (e.zuschneiden) bild = (await import("./zuschnitt")).raenderAbschneiden(bild, Math.max(1, Math.round(pxProMm(faktor)))); // ca. 1 mm Rand
   return { bild, faktor };
 }
 
@@ -122,7 +125,7 @@ async function bildFuerSeiten(nrn: number[], e: Einstellungen): Promise<HTMLCanv
     faktor = Math.max(faktor, r.faktor);
   }
   // Linksbündig stapeln, ca. 2,5 mm Abstand (aus dem tatsächlichen Render-Faktor)
-  return untereinander(bilder, Math.round(2.5 * pxProMm(faktor)));
+  return (await import("./zuschnitt")).untereinander(bilder, Math.round(2.5 * pxProMm(faktor)));
 }
 
 // ---------- Dateinamen ----------
@@ -145,6 +148,12 @@ function herunterladen(blob: Blob, name: string): void {
   a.click();
   a.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+async function bildSpeichern(bild: HTMLCanvasElement, nrn: number[]): Promise<void> {
+  const name = dateiname(nrn);
+  herunterladen(await alsPngBlob(bild), name);
+  zeigeMeldung(`${name} gespeichert (Download-Ordner).`, "ok", 5000);
 }
 
 const pause = (ms: number) => new Promise((r) => window.setTimeout(r, ms));
@@ -220,11 +229,13 @@ async function kopieren(knopf: HTMLButtonElement, nrn: number[]): Promise<void> 
 }
 
 // ---------- Aktionen absichern ----------
-async function aktion(fn: () => Promise<void>): Promise<void> {
+/** Mit nrn: fragt vorher nach, wenn nur ein Teil dieser Seiten geschwärzt ist. */
+async function aktion(fn: () => Promise<void>, nrn?: number[], kopie = false): Promise<void> {
   if (beschaeftigt) return;
   beschaeftigt = true;
   document.body.style.cursor = "progress";
   try {
+    if (nrn && (await schwaerzen?.abgebrochen(nrn, kopie))) return;
     await fn();
   } catch (err) {
     zeigeMeldung("Fehler: " + fehlerText(err), "fehler");
@@ -291,10 +302,8 @@ function kachelErstellen(nr: number): Seite {
   btnSpeichern.addEventListener("click", () =>
     aktion(async () => {
       zeigeMeldung("Bild wird erzeugt …");
-      const blob = await alsPngBlob((await seitenBild(nr, einstellungen())).bild);
-      herunterladen(blob, dateiname([nr]));
+      await bildSpeichern((await seitenBild(nr, einstellungen())).bild, [nr]);
       knopfRueckmeldung(btnSpeichern, "Gespeichert ✓", "erfolg");
-      zeigeMeldung(`${dateiname([nr])} gespeichert (Download-Ordner).`, "ok", 5000);
     }),
   );
   return seite;
@@ -314,7 +323,9 @@ async function vorschauenRendern(lauf: number): Promise<void> {
       const box = s.kachel.querySelector(".vorschau")!;
       box.textContent = "";
       box.append(canvas);
+      void schwaerzen?.vorschauZeichnen(s.nr);
     } catch (err) {
+      if (lauf !== ladeLauf) return; // abgebrochen, weil inzwischen eine andere PDF geladen wird
       s.kachel.querySelector(".vorschau")!.textContent = "Vorschau fehlgeschlagen";
       console.error(err);
     }
@@ -337,6 +348,7 @@ async function pdfLaden(datei: File): Promise<void> {
     offenesPdf = null;
   }
   dokument = null;
+  schwaerzen?.verwerfen();
 
   try {
     const pdf = await pdfOeffnen(await datei.arrayBuffer());
@@ -372,6 +384,13 @@ async function pdfLaden(datei: File): Promise<void> {
   werkzeuge.hidden = false;
   alleSetzen(anzahl === 1);
   void vorschauenRendern(lauf);
+  try {
+    schwaerzen ??= await import("./schwaerzen");
+    if (lauf === ladeLauf) schwaerzen.starten({ doc: dokument, kacheln: seiten.map((s) => s.kachel), aktion, zeigeMeldung });
+  } catch (err) {
+    console.error(err);
+    zeigeMeldung("„Schwärzen“ konnte nicht geladen werden. Bitte die Seite neu laden.", "fehler");
+  }
 }
 
 // ---------- Ereignisse ----------
@@ -421,24 +440,25 @@ btnAuswahlKopieren.addEventListener("click", () => {
     );
     return;
   }
-  void aktion(() => kopieren(btnAuswahlKopieren, nrn));
+  void aktion(() => kopieren(btnAuswahlKopieren, nrn), nrn, true);
 });
 
-btnAuswahlSpeichern.addEventListener("click", () =>
-  aktion(async () => {
-    const nrn = gewaehlteNrn();
+btnAuswahlSpeichern.addEventListener("click", () => {
+  const nrn = gewaehlteNrn();
+  void aktion(async () => {
     if (nrn.length > 1 && zusammenFeld.checked) {
       zeigeMeldung(`${nrn.length} Seiten werden zusammengefügt …`);
-      const blob = await alsPngBlob(await bildFuerSeiten(nrn, einstellungen()));
-      herunterladen(blob, dateiname(nrn));
-      zeigeMeldung(`${dateiname(nrn)} gespeichert (Download-Ordner).`, "ok", 5000);
+      await bildSpeichern(await bildFuerSeiten(nrn, einstellungen()), nrn);
     } else {
       await mehrereSpeichern(nrn);
     }
-  }),
-);
+  }, nrn);
+});
 
-btnAlleSpeichern.addEventListener("click", () => aktion(() => mehrereSpeichern(seiten.map((s) => s.nr))));
+btnAlleSpeichern.addEventListener("click", () => {
+  const nrn = seiten.map((s) => s.nr);
+  void aktion(() => mehrereSpeichern(nrn), nrn);
+});
 
 // ---------- Einstellungen merken + Kurzinfo ----------
 const SPEICHER_EINSTELLUNGEN = "pdf-zu-bild.einstellungen";
@@ -498,6 +518,9 @@ for (const id of ["dokumente", "einstellungen"]) {
 
 // ---------- Dokumentlisten (Downloads / Favoriten) ----------
 dokumenteStarten({ oeffnen: (datei) => pdfLaden(datei) });
+
+// ---------- Lizenzen der Wortlisten (erst beim Aufklappen) ----------
+$("lizenzen").addEventListener("toggle", () => void import("./lizenzen"), { once: true });
 
 // ---------- Plattform (Kopfleiste, Service Worker für Offline-Nutzung) ----------
 plattformStarten();

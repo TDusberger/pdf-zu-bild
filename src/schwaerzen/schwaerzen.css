@@ -1,0 +1,83 @@
+/* Programmteil „Schwärzen“ (nachgeladen, siehe index.ts). Farben aus den Variablen von web.css.
+   Bedienelemente mindestens 44 px hoch. */
+.sw-oeffnen, .sw-dialog .knopf { min-height: 44px; }
+
+/* ---------- Hinweise und Übersicht ---------- */
+.sw-warnung { margin: 0; padding: 9px 12px; border-radius: 6px; border: 1px solid var(--kupfer-wahl, var(--kupfer)); border-left-width: 5px; background: var(--neueste-hg); color: var(--text); font-size: .85rem; line-height: 1.45; }
+.sw-gesamt { margin: 8px 0 12px; font-size: .9rem; }
+.sw-frage { max-width: min(460px, calc(100% - 32px)); }
+.sw-frage p { margin: 0; line-height: 1.5; }
+.sw-frage .dialog-knoepfe { flex-wrap: wrap; }
+.sw-frage .knopf { min-height: 44px; }
+.sw-dokument { border: 1px solid var(--rand); border-radius: 6px; padding: 0 10px; }
+.sw-dokument > summary { min-height: 44px; display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: .9rem; }
+.sw-dokument > summary::before { content: "▸"; }
+.sw-dokument[open] > summary::before { content: "▾"; }
+.sw-typ { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 4px 12px; padding: 6px 0; border-bottom: 1px solid var(--zeile-rand); }
+.sw-typ:last-child { border-bottom: 0; }
+.sw-typ details { flex: 1 1 130px; min-width: 0; }
+.sw-typ summary { min-height: 44px; display: flex; align-items: center; gap: 8px; cursor: pointer; font-weight: 600; }
+.sw-typ summary::before { content: "▸"; }
+.sw-typ details[open] > summary::before { content: "▾"; }
+.sw-typknoepfe { display: flex; flex-wrap: wrap; gap: 6px; }
+.sw-angabe { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; min-height: 44px; padding-left: 18px; cursor: pointer; overflow-wrap: anywhere; }
+.sw-angabe small, .sw-zeile small { color: var(--text2); font-size: .82rem; }
+.sw-kachelhinweis { margin: 0; }
+
+/* ---------- Dialog ---------- */
+/* 100 % statt 100vw: 100vw zählt die Bildlaufleiste der Seite mit, der rechte Rand läge darunter */
+.sw-dialog { position: fixed; inset: 0; width: 100%; height: 100vh; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: var(--hg); color: var(--text); overflow: hidden; }
+html:has(.sw-dialog[open]) { overflow: hidden; }
+.sw-dialog[open] { display: flex; flex-direction: column; }
+.sw-kopf { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 12px; background: var(--karte); border-bottom: 1px solid var(--rand); }
+.sw-kopf .knopf { min-width: 44px; }
+.sw-titel { margin: 0 8px 0 0; font-size: 1.1rem; }
+.sw-kopf .knopf[aria-pressed="true"] { border-color: var(--akzent); box-shadow: inset 0 0 0 1px var(--akzent); }
+.sw-kopf .knopf[aria-pressed="true"]::before { content: "✓"; margin-right: 6px; }
+.sw-kopf .sw-fertig { margin-left: 18px; } /* + 6 px Abstand der Leiste = 24 px */
+.sw-stand { flex: 0 1 260px; margin: 0 4px 0 10px; min-height: 44px; display: flex; flex-direction: column; justify-content: center; font-size: .88rem; line-height: 1.35; }
+.sw-schritt { color: var(--text2); }
+.sw-mitte { flex: 1; min-height: 0; display: flex; }
+/* Rand von 44 px: Dort liegen die Anfasser, wenn ein Rechteck die Blattkante berührt */
+.sw-buehne { flex: 1; min-width: 0; min-height: 0; overflow: auto; padding: 44px; background: var(--vorschau-hg); display: grid; place-content: safe center; }
+.sw-leiste { flex: 0 0 340px; overflow-y: auto; padding: 12px; background: var(--karte); border-left: 1px solid var(--rand); display: flex; flex-direction: column; gap: 10px; }
+.sw-hinweise:empty { display: none; }
+.sw-hinweise { display: flex; flex-direction: column; gap: 8px; }
+.sw-leiste > * { flex: none; }
+.sw-leiste > .knopf { white-space: normal; }
+.sw-info { margin: 0; min-height: 4.4em; font-size: .9rem; line-height: 1.45; }
+
+.sw-blatt { position: relative; background: #fff; }
+.sw-blatt canvas { display: block; width: 100%; height: 100%; box-shadow: 0 1px 6px var(--schatten); }
+/* Ein Finger zeichnet, zwei Finger vergrößern weiterhin */
+.sw-blatt.zeichnet { cursor: crosshair; touch-action: pinch-zoom; }
+.sw-rechteck, .sw-neu { position: absolute; background: #000; }
+.sw-rechteck { container-type: size; display: flex; align-items: center; justify-content: center; overflow: hidden; cursor: move; user-select: none; }
+.sw-rechteck.vorschlag { outline: 1px solid #e8b98a; }
+.sw-rechteck span { color: #e8b98a; font-size: min(75cqh, 19cqw); line-height: 1; pointer-events: none; }
+.sw-rechteck.aus { background: rgb(154 84 20 / .12); outline: 1.5px dashed #9a5414; cursor: inherit; }
+.sw-rechteck.gewaehlt, .sw-rechteck:focus-visible { outline: 3px solid #d9822b; outline-offset: 1px; z-index: 1; }
+.sw-neu { opacity: .7; pointer-events: none; }
+.sw-griff { position: absolute; z-index: 2; width: 44px; height: 44px; touch-action: none; }
+.sw-griff::after { content: ""; position: absolute; width: 14px; height: 14px; border-radius: 50%; background: #d9822b; border: 2px solid #fff; box-shadow: 0 0 0 1px #0f3b3d; }
+.sw-griff.lo { cursor: nwse-resize; } .sw-griff.lo::after { right: 0; bottom: 0; }
+.sw-griff.ru { cursor: nwse-resize; } .sw-griff.ru::after { left: 0; top: 0; }
+.sw-griff.ro { cursor: nesw-resize; } .sw-griff.ro::after { left: 0; bottom: 0; }
+.sw-griff.lu { cursor: nesw-resize; } .sw-griff.lu::after { right: 0; top: 0; }
+
+.sw-zeile { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 4px; border-bottom: 1px solid var(--zeile-rand); border-radius: 6px; }
+.sw-zeile.gewaehlt { background: var(--hg-hover); }
+.sw-stelle { flex: 1 1 150px; min-width: 0; min-height: 44px; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; padding: 4px 6px; border: 0; background: none; color: inherit; font: inherit; font-size: .9rem; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.sw-zeile.aus .sw-stelle span { text-decoration: line-through; }
+.sw-ueberall { flex: 1 1 100%; white-space: normal; }
+
+@media (max-width: 760px) {
+  .sw-mitte { flex-direction: column; }
+  .sw-leiste { flex: 0 0 38%; border-left: 0; border-top: 1px solid var(--rand); }
+  .sw-info { min-height: 0; }
+  .sw-kopf { gap: 4px; }
+  .sw-kopf .knopf { padding-inline: 8px; }
+  .sw-kopf .sw-fertig { margin-left: 20px; }
+  .sw-titel { font-size: 1rem; margin-right: 4px; }
+  .sw-stand { flex: 1 1 200px; margin-left: 0; }
+}

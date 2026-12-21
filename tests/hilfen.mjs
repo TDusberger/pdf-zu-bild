@@ -28,9 +28,9 @@ function dialogeSperren() {
   window.showSaveFilePicker = abbruch;
 }
 
-/** Startet Edge headless; jeder neue Kontext bekommt die Dialog-Sperre. */
-export async function browserStarten() {
-  const browser = await chromium.launch(STARTOPTIONEN);
+/** Startet Edge headless; jeder neue Kontext bekommt die Dialog-Sperre. Playwright blendet Bildlaufleisten sonst aus. */
+export async function browserStarten({ bildlaufleisten = false } = {}) {
+  const browser = await chromium.launch({ ...STARTOPTIONEN, ignoreDefaultArgs: bildlaufleisten ? ["--hide-scrollbars"] : [] });
   const original = browser.newContext.bind(browser);
   browser.newContext = async (opt) => {
     const ctx = await original(opt);

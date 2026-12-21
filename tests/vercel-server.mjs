@@ -24,6 +24,7 @@ const TYPEN = {
   ".png": "image/png",
   ".webmanifest": "application/manifest+json",
   ".ico": "image/x-icon",
+  ".txt": "text/plain; charset=utf-8",
 };
 
 /** Routen wie auf Vercel aus vercel.json. */

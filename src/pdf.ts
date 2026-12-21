@@ -34,6 +34,14 @@ function workerStarten(): void {
   worker = w;
 }
 
+/** Laufender Abbau geschlossener Dokumente. pdf.js lehnt ein neues Dokument ab, solange der gemeinsame Worker noch abgebaut wird. */
+let abbau: Promise<unknown> = Promise.resolve();
+function abbauen(task: { destroy(): Promise<void> }): Promise<void> {
+  const fertig = task.destroy().catch(() => {});
+  abbau = Promise.all([abbau, fertig]);
+  return fertig;
+}
+
 /** Beendet den Worker, damit beim nächsten Versuch ein frischer gestartet wird. */
 function workerZuruecksetzen(): void {
   worker?.terminate();
@@ -49,6 +57,7 @@ export interface GeoeffnetesPdf {
 }
 
 export async function pdfOeffnen(daten: ArrayBuffer): Promise<GeoeffnetesPdf> {
+  await Promise.race([abbau, new Promise((r) => window.setTimeout(r, 3000))]); // nie stumm hängen
   workerStarten();
   if (workerFehler) {
     const f = workerFehler;
@@ -79,9 +88,9 @@ export async function pdfOeffnen(daten: ArrayBuffer): Promise<GeoeffnetesPdf> {
   });
   try {
     const doc = await Promise.race([task.promise, abbruch]);
-    return { doc, schliessen: () => task.destroy() };
+    return { doc, schliessen: () => abbauen(task) };
   } catch (err) {
-    void task.destroy().catch(() => {});
+    void abbauen(task);
     // Bei Worker-Absturz oder Zeitüberschreitung: frischer Worker für den nächsten Versuch
     if (workerFehler || zeitUeberschritten) workerZuruecksetzen();
     throw err;

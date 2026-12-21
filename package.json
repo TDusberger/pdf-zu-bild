@@ -21,7 +21,8 @@
     "vite": "^8.3.8"
   },
   "dependencies": {
-    "pdfjs-dist": "6.5.438"
+    "pdfjs-dist": "6.5.438",
+    "personendaten-erkennung": "github:TDusberger/personendaten-erkennung#v1.0.0"
   },
   "engines": {
     "node": "24.x"

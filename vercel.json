@@ -29,6 +29,10 @@
       "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }]
     },
     {
+      "source": "/lizenztexte/(.*)",
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=604800" }]
+    },
+    {
       "source": "/:datei(icon\\.svg|icon-192\\.png|icon-512\\.png|manifest\\.webmanifest|favicon\\.svg|favicon\\.ico)",
       "headers": [{ "key": "Cache-Control", "value": "public, max-age=604800" }]
     }

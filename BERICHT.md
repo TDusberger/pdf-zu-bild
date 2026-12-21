@@ -1,3 +1,233 @@
+# Bericht – Schwärzen: Vorschläge erst je Seite, Warnung bei gemischten Seiten
+
+Stand: 21.12.2026 · `npm test` grün (**323 bestanden, 0 fehlgeschlagen**) · nicht committet
+
+## Kurzfassung
+
+- **Vorschläge gelten erst auf Seiten, deren Editor offen war.** Gesucht wird weiter einmal im ganzen Dokument. Eine Seite, die nie im Editor war, bleibt im gespeicherten Bild Pixel für Pixel unverändert.
+- **Warnung bei gemischten Seiten:** „Auswahl kopieren“, „Auswahl speichern“ und „Alle Seiten speichern“ fragen nach, wenn nur ein Teil der betroffenen Seiten geschwärzt ist. „Abbrechen“ ist vorausgewählt, Esc bricht ab.
+- **Der Stand über den Seiten nennt die Seiten,** zum Beispiel „Seiten 2 und 4 sind geschwärzt (9 Stellen), Seiten 1 und 3 nicht. …“
+- **Bitte beachten:** Auch Blättern mit ‹ und › öffnet den Editor einer Seite. Deren Vorschläge gelten dann.
+
+Die Berichte darunter beschreiben noch Vorschläge, die sofort auf allen Seiten gelten. Das ist überholt.
+
+## Verhalten im Einzelnen
+
+- **Fertig und Esc** wirken gleich, nichts geht verloren. Ein X gibt es im Editor nicht.
+- **„Erneut suchen“** erhält die Entscheidungen auf geöffneten Seiten. Auf den übrigen Seiten wirkt das Ergebnis erst beim Öffnen.
+- **Zurücknehmen je Angabe oder je Typ** wirkt auf die bereits geöffneten Seiten. Eine Seite, die erst danach geöffnet wird, beginnt wie vorgegeben mit allen Vorschlägen angenommen. Die Knöpfe heißen deshalb jetzt „Auf allen geöffneten Seiten zurücknehmen“ und „Alle geöffneten Seiten, nach Art der Angabe“.
+- **Der Erklärtext im Editor** beginnt mit dem Satz „Vorschläge gelten erst auf den Seiten, die Sie hier geöffnet haben.“
+- **Editor während der ersten Suche geschlossen:** Die Vorschläge dieser Seite gelten, sobald die Suche fertig ist. Eine Meldung nennt dann den Stand.
+- **Andere PDF während der Warnung** (auf das Fenster gezogen): Die Rückfrage schließt sich, nichts wird gespeichert.
+
+## Texte über den Seiten
+
+| Fall | Text |
+|---|---|
+| Teils geschwärzt | „Seite 1 ist geschwärzt (12 Stellen), Seiten 2 und 3 nicht. Beim Kopieren und Speichern werden die Schwärzungen übernommen. Bitte jede Seite prüfen.“ |
+| Alle geschwärzt | „Alle 4 Seiten sind geschwärzt (8 Stellen). Beim Kopieren …“ |
+| Keine geschwärzt | „Keine Seite ist geschwärzt. Bitte jede Seite prüfen.“ |
+| Nichts gefunden, nichts von Hand | wie bisher „Keine Personendaten gefunden – bitte trotzdem jede Seite prüfen.“ |
+| PDF mit einer Seite | „Die Seite ist geschwärzt (30 Stellen). …“ |
+
+Drei und mehr Seiten hintereinander werden zusammengefasst („Seiten 1 bis 12 und 14“), damit Stand und Warnung bei langen Dokumenten lesbar bleiben.
+
+## Tests
+
+Die Gruppe Schwärzen hat jetzt 114 statt 87 Prüfungen. Neu:
+
+- **Je Seite:** Seite 2 ist vor und nach der Suche im PNG gleich und bekommt ihren Vorschlag erst beim Öffnen. Esc behält den Stand.
+- **Warnung:** alle drei Wege mit keiner, einigen und allen Seiten geschwärzt, dazu einzelne Seite und Auswahl nur aus ungeschwärzten Seiten. Esc und „Abbrechen“ speichern und kopieren nichts.
+- **Bedienung:** Warnung in hell und dunkel bei 375 und 1280 px.
+
+## Startdateien
+
+Das JavaScript wächst um 45 Byte (gepackt 34) auf 471.883, weil die drei Knöpfe die Rückfrage aufrufen. HTML und CSS sind unverändert. Der Dialog selbst wird nachgeladen.
+
+---
+
+# Bericht – Schwärzen: Beschriftung und Hinweis auf der Hauptseite
+
+Stand: 21.12.2026 · `npm test` grün (**296 bestanden, 0 fehlgeschlagen**) · nicht committet
+
+## Kurzfassung
+
+- **Knopf an jeder Seite:** ohne Schwärzungen „Schwärzen“, sonst „6 Schwärzungen – bearbeiten“, in der Einzahl „1 Schwärzung – bearbeiten“. Gezählt werden wie bisher die geltenden Schwärzungen dieser Seite.
+- **Stand über den Seiten:** Nach der ersten Suche steht dauerhaft unter „Prüfen Sie die Ergebnisse …“ zum Beispiel „Auf 4 Seiten wurden 22 Stellen geschwärzt. Kopieren und Speichern übernehmen die Schwärzungen. Bitte jede Seite prüfen.“ Die Zahlen folgen jeder Änderung.
+- **Ohne Funde** steht dort „Keine Personendaten gefunden – bitte trotzdem jede Seite prüfen.“
+
+## Ergänzte Fälle
+
+Für drei Fälle gab der Auftrag keinen Text vor. „Keine Personendaten gefunden“ wäre in den ersten beiden falsch.
+
+| Fall | Text |
+|---|---|
+| Alle Vorschläge zurückgenommen, nichts von Hand | „Zurzeit ist nichts geschwärzt. Bitte jede Seite prüfen.“ |
+| Suche fehlgeschlagen | „Die Suche nach Personendaten ist fehlgeschlagen.“, danach der Stand der Schwärzungen |
+| Nur eine Stelle | „Auf 1 Seite wurde 1 Stelle geschwärzt. …“ |
+
+Die Zahl der Stellen enthält auch Rechtecke von Hand. Sie ist die Summe der Zahlen an den Knöpfen und kann deshalb von der Zahl der Vorschläge im Editor abweichen. Beim Laden einer neuen PDF verschwindet der Text bis zur nächsten Suche.
+
+## Tests
+
+`tests/schwaerzen.test.mjs` hat jetzt 87 statt 76 Prüfungen. Neu sind die Texte in allen genannten Fällen und die Hauptseite in hell und dunkel bei 375 und 1280 px: Kontrast ab 4,5:1, nichts abgeschnitten, kein waagrechtes Scrollen. Die Startdateien sind in Byte unverändert. Die README nennt die neue Beschriftung.
+
+---
+
+# Bericht – Schwärzen: Vorschläge automatisch, Editor-Leiste, rechter Rand
+
+Stand: 21.12.2026 · `npm test` grün (**285 bestanden, 0 fehlgeschlagen**) · nicht committet
+
+## Kurzfassung
+
+- **Die Vorschläge kommen jetzt von selbst.** Beim ersten Öffnen des Editors wird das ganze Dokument durchsucht. Der Kasten auf der Hauptseite ist weg; beim Laden der PDF wird nicht gesucht.
+- **Der rechte Rand ist behoben.** Der Editor war um die Breite der Bildlaufleiste (15 px) breiter als das Fenster. „Fertig“ steht jetzt 24 px rechts neben „Einfügen“.
+- **Beim Test-Lebenslauf werden Name, Anschrift, Telefon, E-Mail, Geburtsdatum und zwei von drei Arbeitgebern gefunden.** Übersehen werden vor allem Hochschule, Schule und ein Institut.
+- **Größte Lücke im Paket:** Ein seltener Name, der ohne Titel und ohne „Name:“ dasteht, wird nirgends im Dokument gefunden. Solche Namen bitte von Hand schwärzen.
+
+Der Bericht darunter („Schwärzen mit Vorschlägen …“) beschreibt noch den Knopf „Personendaten vorschlagen“ auf der Hauptseite. Dieser Teil ist überholt.
+
+## Neuer Ablauf im Editor
+
+- **Leiste:** Titel, Seite vor und zurück, Zoom, Stand der Suche, „Erneut suchen“, „Aufziehen“, „Einfügen“, „Fertig“.
+- **Stand:** Während der Suche steht dort „Personendaten werden gesucht …“ mit der gerade gelesenen Seite, danach zum Beispiel „13 Vorschläge im Dokument, 12 auf dieser Seite“. Zurückgenommene Vorschläge werden zusätzlich genannt.
+- **„Erneut suchen“ erhält Entscheidungen.** Zurückgenommene oder verschobene Vorschläge und Rechtecke von Hand bleiben, wie sie sind.
+- **Rechts:** oben der Erklärtext, darunter „Ganzes Dokument, nach Art der Angabe“ zum Aufklappen, dann die Liste der Seite. Die Übersicht je Typ stand bisher im Kasten auf der Hauptseite; so bleibt „Alle zurücknehmen“ für das ganze Dokument erhalten.
+- **Kopieren und Speichern warten,** solange die Suche läuft. So entsteht kein Bild, in dem Vorschläge noch fehlen. Wer den Editor vorher schließt, sieht Stand und Ergebnis auf der Hauptseite.
+- **Ladefehler** erscheinen im Editor. Schwärzen von Hand geht weiter.
+
+Wer eine Seite speichert, ohne den Editor je geöffnet zu haben, bekommt ein Bild ohne Schwärzungen. Das folgt aus der Vorgabe, beim Laden nicht zu suchen, und steht so in der README.
+
+## Ursache am rechten Rand
+
+Der Editor hatte `width: 100vw`. Dieser Wert zählt die Bildlaufleiste der Seite mit.
+
+| Fensterbreite | sichtbar | rechte Kante „Fertig“ vorher | jetzt |
+|---|---|---|---|
+| 1280 px | 1265 px | 1268 px (3 px verdeckt) | 1041 px |
+| 2560 px | 2545 px | 2548 px (3 px verdeckt) | 1041 px |
+
+Der Editor ist jetzt 100 % breit, und die Seite dahinter zeigt keine Bildlaufleiste, solange er offen ist. Die bisherigen Tests konnten den Fehler nicht sehen, weil Playwright Bildlaufleisten ausblendet. Die neuen Tests laufen mit sichtbaren Leisten bei 375, 1280, 1920 und 2560 px. Mit dem alten CSS schlagen sie fehl.
+
+## Lebenslauf-Prüfung
+
+Das Test-PDF ist ein erfundener Lebenslauf aus dem Edge-Druck, geprüft über den Editor. Die Erkennung macht 30 Vorschläge.
+
+| Angabe | Ergebnis |
+|---|---|
+| Name allein als Überschrift, „Dr. med. Henrike Falkenrath“, Unterschrift | gefunden |
+| Ahornstraße 27, 35037 Marburg | gefunden |
+| Telefon, Mobil, E-Mail | gefunden |
+| Geburtsdatum, Geburtsort | gefunden |
+| Krankenhaus Lahnblick, Klinik am Schlosspark, jeweils mit Ort | gefunden |
+| Zeiträume (04/2019, 2011 – 2012 usw.), Datum der Unterschrift | gefunden; „heute“ bleibt stehen |
+| Referenz „Prof. Dr. Joachim Wendelstein“ | gefunden |
+| Arbeitgeber „Institut Rosenhain“ | **übersehen**, nur der Ort Gießen gefunden |
+| „Philipps-Universität Marburg“, „Elisabethschule Marburg“ | **nur der Ort** gefunden, „Philipps-Universität“ und „Elisabethschule“ bleiben lesbar |
+| Familienstand und Kinder, Staatsangehörigkeit | **übersehen** |
+| Fachärztin für Innere Medizin, Oberärztin und andere Funktionen | **übersehen** |
+
+Der Name wird leicht gefunden, weil „Henrike“ ein verbreiteter Vorname ist. Andere Schreibweisen habe ich direkt mit dem Paket geprüft, als erste Zeile vor Anschrift und Telefon:
+
+| Überschrift | Ergebnis |
+|---|---|
+| `Lebenslauf Henrike Falkenrath`, `Falkenrath, Henrike` | gefunden |
+| `HENRIKE FALKENRATH` | **übersehen**; gefunden, wenn der Name an anderer Stelle mit „Dr. med.“ steht |
+| `H e n r i k e  F a l k e n r a t h` (gesperrt) | **übersehen** |
+| Vor- und Nachname auf zwei Zeilen | **übersehen** |
+| `Yelva Quandtmoor` (seltener Name) | **übersehen**; gefunden mit „Dr. med.“ oder „Name:“ davor |
+
+Vorschläge für das Paket personendaten-erkennung, in pdf-zu-bild ist nichts davon nachgebaut:
+
+1. **Name aus der E-Mail-Adresse ableiten.** `yelva.quandtmoor@example.org` steht im Dokument, trotzdem bleibt „Yelva Quandtmoor“ in Überschrift und Unterschrift stehen.
+2. **Namen in Großbuchstaben, gesperrt und über zwei Zeilen** in der ersten Zeile erkennen.
+3. **Bildungseinrichtungen und Institute** als Einrichtung erkennen: „Philipps-Universität“, „Elisabethschule“, „Institut Rosenhain“.
+4. **Felder „Familienstand“ und „Staatsangehörigkeit“** auswerten, falls gewünscht.
+
+## Größe der Startdateien
+
+Unverändert in Byte: `index.html` 43.146, JavaScript 471.838, CSS 26.259. Gepackt ist nur das JavaScript 2 Byte größer (140.871), weil sich die Namen der nachgeladenen Dateien geändert haben.
+
+## Tests
+
+`tests/schwaerzen.test.mjs` hat jetzt 76 statt 62 Prüfungen. Neu sind der Ablauf beim ersten Öffnen, „Erneut suchen“, das Schließen während der Suche, der Ladefehler im Editor, Ränder und Abstand bei vier Breiten sowie der Lebenslauf. Der Testlauf gibt alle Funde im Lebenslauf aus. Übersehenes gilt dort nicht als Fehler, damit ein besseres Paket den Test nicht bricht.
+
+Nicht geprüft: echte Handys. Die Bedienung mit dem Finger ist in Edge nachgestellt.
+
+---
+
+# Bericht – Schwärzen mit Vorschlägen aus personendaten-erkennung
+
+Stand: 21.12.2026 · `npm test` grün (**271 bestanden, 0 fehlgeschlagen**) · nicht committet
+
+## Kurzfassung
+
+- **Schwärzen funktioniert von Hand und mit Vorschlägen.** Beides wird beim Kopieren und Speichern deckend schwarz in die Bildpunkte eingebrannt. In allen Test-PDFs ist jeder Bildpunkt der erfundenen Angaben reines Schwarz.
+- **Die Startdateien sind praktisch gleich groß:** gepackt +32 Byte (0,02 %). Die Wortlisten (743 KB gepackt) kommen erst mit dem Knopf „Personendaten vorschlagen“.
+- **Eine Abweichung vom Auftrag:** Die Erkennung läuft einmal über den Text aller Seiten statt je Seite. Nur so ist dieselbe Person auf allen Seiten dieselbe Angabe.
+- **Nicht durchsucht werden Formularfelder und Textanmerkungen.** Sie sind im Bild sichtbar, stehen aber nicht in der Textebene. Betroffene Seiten bekommen einen Hinweis.
+- **Nebenbei behoben:** Beim schnellen Wechsel der PDF schlug das Öffnen gelegentlich fehl. Der Fehler bestand schon vorher.
+
+## Größe der Startdateien
+
+| Datei | vorher (gepackt) | nachher (gepackt) |
+|---|---|---|
+| `index.html` | 43.146 (10.846) | 43.146 (10.846) |
+| `index-….js` | 471.616 (140.837) | 471.838 (140.869) |
+| `index-….css` | 26.259 (6.450) | 26.259 (6.450) |
+
+Angaben in Byte, gepackt mit gzip. Die 32 Byte stammen aus der Fehlerbehebung beim PDF-Wechsel. Damit die Einhängepunkte sonst nichts kosten:
+
+- Zuschneiden und Zusammenfügen liegen in einem nachgeladenen Teil (`src/zuschnitt.ts`).
+- Vites Helfer zum Vorladen ist durch eine Zeile ersetzt. Er war hier ohne Wirkung.
+- Die fünf benötigten Nummern aus der pdf.js-Tabelle `OPS` stehen als Konstanten im Code. Ein Test vergleicht sie mit der installierten Version.
+
+| Nachgeladen | Wann | gepackt |
+|---|---|---|
+| Schwärzen, Zuschnitt, Lizenzanzeige | mit der ersten PDF bzw. bei Gebrauch | 15 KB |
+| Erkennung und Wortlisten (9 Dateien) | beim ersten „Personendaten vorschlagen“ | 743 KB |
+
+## Entscheidungen
+
+**Ein Aufruf für das ganze Dokument.** `erkenneStufe1` zählt Personen je Aufruf neu. Seitenweise wäre `person:1` auf jeder Seite jemand anderes. Außerdem würde ein Name, der auf Seite 1 eingeführt ist, auf Seite 2 ohne Anrede nicht erkannt. Die Seitentexte werden deshalb mit einer Leerzeile verbunden und die Funde auf die Seiten zurückgerechnet. 100 Seiten brauchen etwa 1,1 s, gemessen in Node.
+
+**Genaue Lage im Textelement.** Ein Textelement ist oft eine ganze Zeile. Die Breite der Zeichen kommt aus den Glyphen, die die Seite wirklich zeichnet, nicht aus einer Ersatzschrift. Bei verändertem Zeichen- oder Wortabstand deckt das Rechteck alle in Frage kommenden Lagen ab.
+
+**Service Worker.** Wortlisten und Lizenztexte werden erst beim ersten Gebrauch zwischengespeichert. Anders entschieden ist es für die kleinen Programmteile (15 KB): Sie liegen vorab im Cache, damit Schwärzen von Hand auch offline immer geht. Bei einem Update wandern unveränderte Wortlisten in den neuen Cache.
+
+**Vorschläge zurücknehmen statt löschen.** Entf und „Alle Schwärzungen der Seite entfernen“ löschen Rechtecke von Hand. Vorschläge bleiben als gestrichelter Rahmen stehen und lassen sich wieder annehmen.
+
+**Sperrliste.** Die Wortlisten enthalten zwangsläufig allgemeine Orts- und Einrichtungswörter, die auch auf der Sperrliste interner Begriffe stehen. Ausgenommen ist nur `assets/erkennung/`. Alle anderen Dateien werden geprüft wie bisher.
+
+**Lizenzen.** Die Quellenangaben erscheinen beim Aufklappen von „Lizenzen“. Die Texte liegen unter `/lizenztexte/`, dazu die MIT-Lizenz des Pakets. `check-build-web.mjs` prüft Angaben und Dateien. Die CSP ist unverändert; `vercel.json` hat nur eine Cache-Regel für `/lizenztexte/` mehr.
+
+## Behobener Fehler beim PDF-Wechsel
+
+pdf.js lehnt ein neues Dokument ab, solange das vorige noch abgebaut wird. `pdfLaden` wartete darauf nicht. Im alten Build scheiterte beim schnellen Wechsel in zwei Läufen je 1 von 20 Versuchen, jetzt keiner. `src/pdf.ts` wartet nun auf den Abbau, höchstens 3 Sekunden.
+
+## Tests
+
+Neu ist `tests/schwaerzen.test.mjs` mit 62 Prüfungen:
+
+- **Abdeckung nach Koordinaten:** Ein zweites PDF enthält nur die Angaben als Text. Seine Koordinaten, unabhängig mit pdf.js gelesen, müssen innerhalb der Rechtecke liegen.
+- **Abdeckung nach Bildpunkten:** Ein drittes PDF zeigt nur die Angaben. Jeder seiner Tintenpixel muss im geschwärzten PNG reines Schwarz sein, bei 100 und 200 dpi. Mit abgeschnittenen Rändern muss das Bild Pixel für Pixel der Ausschnitt des vollen Bildes sein.
+- **Nicht zu viel:** Vom übrigen Text sind 7 von 9.755 Tintenpixeln überdeckt.
+- **Sonderfälle:** um 90° und 270° gedrehte Seiten, veränderter Zeichen- und Wortabstand, gestauchte Schrift, Seite ohne Textebene, Formularfeld.
+- **Bedienung:** Maus, Finger und Tastatur, hell und dunkel bei 375 und 1280 px, Ziele ab 44 px, Kontrast ab 4,5:1.
+- **Netz:** keine CSP-Verstöße, keine Anfragen nach außen, offline nach dem ersten Gebrauch, Meldung bei nicht erreichbaren Wortlisten.
+
+`npm test` führt die drei Gruppen jetzt nebeneinander aus und dauert etwa 30 s. Eine Neuinstallation mit `npm ci` ohne SSH-Zugang samt Build gelingt ebenfalls. In `tests/web.test.mjs` sind drei Prüfungen angepasst: Zahl der Programmdateien, Ausnahme für `assets/erkennung/`, Fußzeilentext ohne Lizenzliste.
+
+## Grenzen und offene Punkte
+
+1. **Nicht auf echten Geräten geprüft.** Die Fingerbedienung ist in Edge nachgestellt. Vor der Veröffentlichung bitte auf iPhone und Android ausprobieren, vor allem Zwei-Finger-Zoom im Editor.
+2. **Reihenfolge der Textebene.** Manche Formulare speichern erst alle Beschriftungen und dann alle Werte. Dann steht „Name:“ nicht neben dem Namen, und die Erkennung findet weniger.
+3. **Formularfelder durchsuchen** wäre ein sinnvoller nächster Schritt; pdf.js liefert Wert und Lage der Felder.
+4. **Paket personendaten-erkennung:** Scheitert das Laden der Wortlisten einmal, merkt sich `ladeWoerterbuecher()` den Fehler bis zum Neuladen der Seite. Die Meldung sagt das. Besser wäre, im Paket den gemerkten Versuch nach einem Fehler zu verwerfen.
+5. **Update während der Nutzung:** Wer nach einer Veröffentlichung noch die alte Fassung offen hat und die Wortlisten nie geladen hatte, kann eine Ladefehlermeldung bekommen. Abhilfe ist, alle Fenster zu schließen und das Werkzeug neu zu öffnen.
+
+---
+
 # Bericht – Fußzeile bei kurzem Inhalt nicht am unteren Fensterrand
 
 Stand: 21.12.2026 · `npm test` grün (**209 bestanden, 0 fehlgeschlagen**) · nicht committet

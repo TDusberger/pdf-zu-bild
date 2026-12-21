@@ -175,7 +175,8 @@ export async function ausfuehren() {
   g.abschnitt("Inhalt von dist-web");
   const alle = alleDateien(WEB);
   const textdateien = alle.filter((d) => /\.(html|js|css|webmanifest|svg|json|txt)$/.test(d) || d.endsWith(".htaccess"));
-  const intern = textdateien.filter((d) => interneBegriffeZaehlen(readFileSync(d, "utf8")) > 0);
+  // Ausnahme wie in check-build-web.mjs: Wortlisten enthalten allgemeine Orts- und Einrichtungswörter
+  const intern = textdateien.filter((d) => !relative(WEB, d).replaceAll("\\", "/").startsWith("assets/erkennung/") && interneBegriffeZaehlen(readFileSync(d, "utf8")) > 0);
   g.pruefe("Keine internen Begriffe (Sperrliste scripts/interne-begriffe.mjs) in dist-web", intern.length === 0, intern.map((d) => relative(WEB, d)).join(", "));
   const internQuelle = quelltexteDurchsuchen(PROJEKT);
   g.pruefe("Keine internen Begriffe in den Quelltexten des Projekts (ohne node_modules, dist, dist-web, tests/.tmp)", internQuelle.length === 0, internQuelle.join(", "));
@@ -212,7 +213,7 @@ export async function ausfuehren() {
   g.pruefe("Cache: /, /index.html, /sw.js, /farbschema.js no-cache", ["/", "/index.html", "/sw.js", "/farbschema.js"].every((p) => cache(p) === "no-cache"));
   const code = assets.filter((p) => /\.(js|css)$/.test(p)), schriftdateien = assets.filter((p) => /\.woff2$/.test(p));
   g.pruefe(`Cache: gehashte assets (${code.length} Code, ${schriftdateien.length} Schriften) 1 Jahr immutable`,
-    code.length === 3 && schriftdateien.length === 5 && assets.length === 8 &&
+    code.length > 3 && schriftdateien.length === 5 && assets.length === code.length + 5 &&
       assets.every((p) => /-[\w-]{8,}\.(js|css|woff2)$/.test(p) && cache(p) === "public, max-age=31536000, immutable"), assets.join(", "));
   g.pruefe("Cache: Icons, Favicon und Manifest 1 Woche", [...ikonen, "/favicon.svg", "/favicon.ico"].every((p) => cache(p) === "public, max-age=604800"));
   const ohneCache = pfade.filter((p) => !cache(p));
@@ -307,7 +308,8 @@ export async function ausfuehren() {
       (await p.textContent(".fuss__text")).trim() === "Verarbeitung lokal im Browser – keine Übertragung, kein Tracking." && (await p.$(".fuss__text svg.icon")) !== null);
     const fussLinks = await p.$$eval(".fuss__nav a", (l) => l.map((a) => ({ t: a.target, r: a.rel })));
     g.pruefe("Fußzeile: Impressum/Datenschutz öffnen in neuem Tab (noopener), wie metadaten", fussLinks.length === 2 && fussLinks.every((a) => a.t === "_blank" && /noopener/.test(a.r)), JSON.stringify(fussLinks));
-    const fussText = (await p.textContent(".fuss")).replace(/\s+/g, " ");
+    // Ohne die Lizenzliste: Darin steht z. B. ein amtlicher Name mit „für Fragen der Klassifikation“
+    const fussText = await p.$eval(".fuss", (f) => { const k = f.cloneNode(true); k.querySelector(".lizenzliste").remove(); return k.textContent.replace(/\s+/g, " "); });
     const copy = (await p.textContent(".fuss__copy")).trim();
     g.pruefe("Fußzeile wie die Startseite: „© <Jahr> Thorsten Dusberger“ (Jahr des Builds), Impressum, Datenschutz, Lizenzen; kein „Fragen, Fehler …“-Satz",
       copy === `© ${new Date().getFullYear()} Thorsten Dusberger` && (await p.$("#lizenzen > summary")) !== null && !/Fragen|Fehler oder|kontakt@/.test(fussText), copy);

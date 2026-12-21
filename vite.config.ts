@@ -1,6 +1,6 @@
 import { defineConfig, type Plugin } from "vite";
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { HTML } from "./src/texte.ts";
 // Gemeinsame Kopfleiste (Kopie aus ../dusberger-com, nicht von Hand ändern) – für {{kopfleiste}}
@@ -16,7 +16,7 @@ export default defineConfig({
     // Plattformabhängiges Verhalten (Worker-Start, Service Worker, Kopfleiste)
     alias: { "#plattform": resolve(WURZEL, "src/plattform-web.ts") },
   },
-  plugins: [texteEinsetzen(), serviceWorkerErzeugen()],
+  plugins: [vorladehelferErsetzen(), texteEinsetzen(), lizenztexteKopieren(), serviceWorkerErzeugen()],
   build: {
     target: "esnext",
     outDir: "dist-web",
@@ -26,6 +26,9 @@ export default defineConfig({
     chunkSizeWarningLimit: 2000,
     rolldownOptions: {
       output: {
+        // Erkennung und Wortlisten in einen eigenen Ordner: Der Service Worker lädt sie nicht vorab (NACHLADEN)
+        chunkFileNames: (c) =>
+          c.facadeModuleId?.includes("/personendaten-erkennung/") ? "assets/erkennung/[name]-[hash].js" : "assets/[name]-[hash].js",
         // Worker (.mjs) als .js ausliefern – dafür kennt jeder Webserver den MIME-Typ
         assetFileNames: (info) =>
           info.names[0]?.endsWith(".mjs") ? "assets/[name]-[hash].js" : "assets/[name]-[hash][extname]",
@@ -65,7 +68,41 @@ function texteEinsetzen(): Plugin {
 }
 
 /**
- * Erzeugt dist-web/sw.js aus web/sw.js: Liste aller eigenen Dateien (Precache) und eine
+ * Vite umhüllt jedes import() mit einem Helfer (rund 2 KB in der Startdatei), der Stylesheets und Module vorlädt.
+ * Beides wird hier nicht gebraucht (modulePreload: false, kein nachgeladener Teil bringt importiertes CSS mit).
+ */
+function vorladehelferErsetzen(): Plugin {
+  return {
+    name: "vorladehelfer",
+    apply: "build",
+    enforce: "pre",
+    load: (id) => (id === "\0vite/preload-helper.js" ? "export const __vitePreload = (laden) => laden();" : undefined),
+  };
+}
+
+/** Lizenztexte aus personendaten-erkennung nach dist-web/lizenztexte/ (verlinkt aus src/lizenzen.ts). */
+function lizenztexteKopieren(): Plugin {
+  let ziel = "";
+  return {
+    name: "lizenztexte",
+    apply: "build",
+    configResolved(c) {
+      ziel = resolve(c.root, c.build.outDir, "lizenztexte");
+    },
+    writeBundle() {
+      const paket = resolve(WURZEL, "node_modules/personendaten-erkennung");
+      mkdirSync(ziel, { recursive: true });
+      for (const d of readdirSync(join(paket, "lizenztexte"))) copyFileSync(join(paket, "lizenztexte", d), join(ziel, d));
+      copyFileSync(join(paket, "LICENSE"), join(ziel, "personendaten-erkennung-LICENSE.txt"));
+    },
+  };
+}
+
+/** Dateien, die der Service Worker erst beim ersten Gebrauch zwischenspeichert (nicht vorab). */
+const NACHLADEN = /^(assets\/erkennung|lizenztexte)\//;
+
+/**
+ * Erzeugt dist-web/sw.js aus web/sw.js: Listen aller eigenen Dateien (Precache und Nachladen) und eine
  * Versionskennung aus deren Inhalt. Neue Version = neuer Cache-Name → Update beim nächsten Öffnen.
  */
 function serviceWorkerErzeugen(): Plugin {
@@ -93,8 +130,9 @@ function serviceWorkerErzeugen(): Plugin {
       const vorlage = readFileSync(resolve(WURZEL, "web/sw.js"), "utf8");
       const sw = vorlage
         .replace("self.__VERSION__", JSON.stringify(version))
-        .replace("self.__DATEIEN__", JSON.stringify(dateien));
-      if (sw === vorlage) throw new Error("web/sw.js: Platzhalter nicht gefunden");
+        .replace("self.__DATEIEN__", JSON.stringify(dateien.filter((d) => !NACHLADEN.test(d))))
+        .replace("self.__NACHLADEN__", JSON.stringify(dateien.filter((d) => NACHLADEN.test(d))));
+      if (/self\.__\w+__/.test(sw)) throw new Error("web/sw.js: Platzhalter nicht ersetzt");
       writeFileSync(join(outDir, "sw.js"), sw);
     },
   };

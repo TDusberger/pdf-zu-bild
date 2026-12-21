@@ -1,0 +1,697 @@
+// Schwärzen (src/schwaerzen/): von Hand, Vorschläge aus personendaten-erkennung, Einbrennen in die PNG-Pixel,
+// Bedienung, Nachladen und Service Worker. Test-PDFs mit erfundenen Angaben: tests/schwaerzen-pdf.mjs.
+// Die Abschnitte sind unabhängig (eigene Browser-Kontexte) und laufen nebeneinander.
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { getDocument, OPS as PDFJS_OPS } from "pdfjs-dist/legacy/build/pdf.mjs";
+import { browserStarten, gruppe, PROJEKT, TMP } from "./hilfen.mjs";
+import { dunkel, durchgesickert, gleich, nurSchwarz, pngLesen, schwarz, zugeschnitten } from "./png.mjs";
+import { ANGABEN, druckPdfs, handPdf } from "./schwaerzen-pdf.mjs";
+import { bedienungsMaengel } from "./schwaerzen-maengel.mjs";
+import { serverStarten } from "./vercel-server.mjs";
+
+const RAND = (dpi) => Math.max(1, Math.round(dpi / 25.4)); // ca. 1 mm, wie main.ts
+
+export async function ausfuehren() {
+  const g = gruppe("Schwärzen: von Hand, Vorschläge, Einbrennen, Bedienung, Nachladen");
+  const server = await serverStarten();
+  const browser = await browserStarten();
+  const pdf = await druckPdfs(browser);
+  const hand = { voll: handPdf(false), nur: handPdf(true) };
+  const befunde = { fremd: [], fehler: [] };
+
+  async function kontext(opt = {}, schema = "dunkel", in_ = browser) {
+    const ctx = await in_.newContext({ acceptDownloads: true, reducedMotion: "reduce", viewport: { width: 1280, height: 900 }, serviceWorkers: "block", ...opt });
+    ctx.setDefaultTimeout(15000);
+    ctx.on("request", (r) => { const u = r.url(); if (/^https?:/.test(u) && !u.startsWith(server.url)) befunde.fremd.push(u); });
+    await ctx.addInitScript((hell) => {
+      if (hell) try { localStorage.setItem("farbschema", "hell"); } catch { /* about:blank */ }
+      delete window.showDirectoryPicker; // „Alle Seiten speichern“ über Einzel-Downloads
+      document.addEventListener("securitypolicyviolation", (e) => console.error(`CSP-Verstoß: ${e.violatedDirective} ${e.blockedURI}`));
+    }, schema === "hell");
+    const p = await ctx.newPage();
+    const fehler = [];
+    p.on("console", (m) => { if (m.type() === "error") fehler.push(m.text()); });
+    p.on("pageerror", (e) => fehler.push(e.message));
+    await p.goto(server.url + "/");
+    const zu = async (erwartet = false) => { if (!erwartet) befunde.fehler.push(...fehler); await ctx.close(); };
+    return { ctx, p, zu };
+  }
+  const laden = async (p, datei, seiten) => {
+    await p.setInputFiles("#dateiwahl", datei);
+    await p.waitForFunction((n) => document.querySelectorAll(".vorschau canvas").length === n && document.querySelectorAll(".sw-oeffnen").length === n, seiten);
+  };
+  const frei = (p) => p.waitForFunction(() => document.body.style.cursor === "");
+  const stand = (p) => p.textContent(".sw-stand [role=status]");
+  const knoepfe = (p) => p.$$eval(".sw-oeffnen", (l) => l.map((k) => k.textContent));
+  const gesamt = (p) => p.$$eval(".sw-gesamt", (l) => l.map((e) => e.textContent).join(" || "));
+  const UEBERNAHME = "Beim Kopieren und Speichern werden die Schwärzungen übernommen. Bitte jede Seite prüfen.";
+  /** Erstes Öffnen des Editors startet die Suche; danach offen lassen oder schließen. */
+  const vorschlagen = async (p, offen = false) => {
+    await oeffnen(p, 1);
+    await p.waitForFunction(() => /im Dokument|Keine Personendaten/.test(document.querySelector(".sw-stand [role=status]").textContent));
+    await frei(p);
+    if (!offen) await p.click(".sw-fertig");
+  };
+  /** Vorschläge gelten erst auf Seiten, deren Editor offen war. */
+  const bearbeiten = async (p, ...nrn) => { for (const nr of nrn) { await oeffnen(p, nr); await p.click(".sw-fertig"); } };
+  const einstellen = (p, dpi, zuschneiden) => p.evaluate(([dpi, z]) => {
+    const d = document.getElementById("dpi"), h = document.getElementById("zuschneiden");
+    d.value = dpi; h.checked = z;
+    for (const e of [d, h]) e.dispatchEvent(new Event("change"));
+  }, [String(dpi), zuschneiden]);
+  const herunterladen = async (p, klick) => {
+    await frei(p);
+    const [dl] = await Promise.all([p.waitForEvent("download"), klick()]);
+    return pngLesen(readFileSync(await dl.path()));
+  };
+  const rohSpeichern = async (p) => {
+    const [dl] = await Promise.all([p.waitForEvent("download"), p.locator(".kachel").first().getByText("Als PNG speichern").click()]);
+    return readFileSync(await dl.path());
+  };
+  const speichern = (p, nr) => herunterladen(p, () => p.locator(".kachel").nth(nr - 1).getByText("Als PNG speichern").click());
+  const oeffnen = async (p, nr = 1) => {
+    await p.locator(".sw-oeffnen").nth(nr - 1).click();
+    await p.waitForSelector(".sw-blatt canvas");
+  };
+  /** Rechtecke im Editor als Anteile der Seite (0…1) */
+  const kaesten = (p) => p.evaluate(() => {
+    const b = document.querySelector(".sw-blatt").getBoundingClientRect();
+    return [...document.querySelectorAll(".sw-rechteck")].map((d) => {
+      const r = d.getBoundingClientRect();
+      return { x1: (r.left - b.left) / b.width, y1: (r.top - b.top) / b.height, x2: (r.right - b.left) / b.width, y2: (r.bottom - b.top) / b.height };
+    });
+  });
+  const zahl = (p) => p.$$eval(".sw-oeffnen", (l) => l.map((k) => Number(/\d+/.exec(k.textContent)?.[0] ?? 0)));
+
+  // ---------- Vorschläge gegen Textkoordinaten und Pixel ----------
+  async function druck() {
+    const [a, b] = await Promise.all([kontext(), kontext()]);
+    const p = a.p;
+    await Promise.all([laden(p, pdf.voll, 3), laden(b.p, pdf.nur, 3)]);
+    await einstellen(p, 100, false);
+    const original = await speichern(p, 1);
+    await vorschlagen(p);
+    await bearbeiten(p, 2);
+    const texte = await p.$$eval(".sw-angabe span", (l) => l.flatMap((e) => e.textContent.split(" / ")));
+    const fehlt = ANGABEN.filter((t) => !texte.includes(t));
+    g.pruefe(`Alle ${ANGABEN.length} erfundenen Angaben vorgeschlagen (Formularzeilen mit Lücke, Name über Zeilenumbruch)`, !fehlt.length, fehlt.join(", "));
+    g.pruefe("Gleiche Person auf Seite 1 und 2 ist eine Angabe", (await p.locator(".sw-angabe", { hasText: "Brandstätter" }).textContent()).includes("Seiten 1, 2"));
+
+    // Maßstab: ein PDF, in dessen Textebene nur die Angaben stehen, unabhängig mit pdf.js in Node gelesen
+    const doc = await getDocument({ data: new Uint8Array(readFileSync(pdf.text)), verbosity: 0 }).promise;
+    for (const nr of [1, 2]) {
+      const seite = await doc.getPage(nr), [, , bw, bh] = seite.view;
+      const woerter = (await seite.getTextContent()).items.filter((i) => i.str.trim());
+      await oeffnen(p, nr);
+      const k = await kaesten(p);
+      await p.click(".sw-fertig");
+      const offen = woerter.filter((i) => {
+        const [, , , d, x, y] = i.transform;
+        // „Lindenweg 12, 34117 Kassel“ ist hier ein Element ohne das Komma: Lücken bis zu Komma + Leerzeichen sind erlaubt
+        let bis = x + 0.2;
+        const zeile = k.filter((r) => (1 - r.y2) * bh <= y - 0.2 * d && (1 - r.y1) * bh >= y + 0.75 * d).sort((a, b) => a.x1 - b.x1);
+        zeile.forEach((r, n) => { if (r.x1 * bw <= bis + (n ? 0.6 * d : 0)) bis = Math.max(bis, r.x2 * bw); });
+        return bis < x + i.width - 0.2;
+      });
+      g.pruefe(`Seite ${nr}: Rechtecke decken alle ${woerter.length} Textstücke nach ihren Textkoordinaten ab`, woerter.length > 0 && !offen.length, offen.map((i) => i.str).join(" | "));
+      g.pruefe(`Seite ${nr}: je Zeile ein eigenes Rechteck (keines höher als eine Zeile)`, k.every((r) => (r.y2 - r.y1) * bh < 18));
+    }
+
+    for (const dpi of [100, 200]) {
+      await Promise.all([einstellen(p, dpi, false), einstellen(b.p, dpi, false)]);
+      let ganz;
+      for (const nr of [1, 2]) {
+        const [bild, nur] = await Promise.all([speichern(p, nr), speichern(b.p, nr)]);
+        const d = durchgesickert(bild, nur);
+        g.pruefe(`PNG ${dpi} dpi, Seite ${nr}: alle ${d.tinte} Tintenpixel der Angaben sind reines Schwarz`, d.gleichGross && d.tinte > 100 && d.offen === 0, JSON.stringify(d));
+        if (nr === 1) ganz = bild;
+        if (nr === 1 && dpi === 100) {
+          let uebrig = 0, weg = 0;
+          for (let y = 0; y < bild.h; y++) for (let x = 0; x < bild.w; x++) {
+            if (dunkel(original, x, y, 128) && !dunkel(nur, x, y, 250)) { uebrig++; if (schwarz(bild, x, y) && !schwarz(original, x, y)) weg++; }
+          }
+          g.pruefe("Übriger Text bleibt stehen (höchstens 2 % seiner Tinte überdeckt)", uebrig > 1000 && weg / uebrig < 0.02, `${weg} von ${uebrig}`);
+        }
+      }
+      await einstellen(p, dpi, true);
+      const knapp = await speichern(p, 1);
+      g.pruefe(`PNG ${dpi} dpi, Ränder abgeschnitten: Pixel für Pixel der Ausschnitt des geschwärzten Bildes`, knapp.w < ganz.w && gleich(knapp, zugeschnitten(ganz, RAND(dpi))), `${knapp.w}×${knapp.h}`);
+    }
+    await Promise.all([a.zu(), b.zu()]);
+  }
+
+  async function sonderfaelle() {
+    const [a, b] = await Promise.all([kontext(), kontext()]);
+    const p = a.p;
+    await Promise.all([laden(p, hand.voll, 4), laden(b.p, hand.nur, 4)]);
+    await vorschlagen(p);
+    await bearbeiten(p, 2, 3);
+    await oeffnen(p, 4);
+    const formular = await p.textContent(".sw-hinweise");
+    await p.click(".sw-fertig");
+    await Promise.all([einstellen(p, 150, false), einstellen(b.p, 150, false)]);
+    for (const [i, name] of ["Zeichenabstand, 90° gedreht", "Wortabstand", "Gestauchte Schrift, 270° gedreht", "Standardschrift"].entries()) {
+      const [bild, nur] = await Promise.all([speichern(p, i + 1), speichern(b.p, i + 1)]);
+      const d = durchgesickert(bild, nur);
+      g.pruefe(`${name}: Angaben vollständig schwarz`, d.gleichGross && d.tinte > 100 && d.offen === 0, JSON.stringify(d));
+    }
+    g.pruefe("Ausgefülltes Formularfeld: Hinweis, dass es nicht durchsucht wird",
+      /Formularfelder/.test(await p.locator(".kachel").nth(3).textContent()) && /Formularfelder/.test(formular));
+    let gescheitert = 0;
+    for (let i = 0; i < 20; i++) {
+      await p.setInputFiles("#dateiwahl", i % 2 ? hand.voll : pdf.voll);
+      await p.waitForFunction(() => document.querySelector(".kachel") || /nicht geöffnet/.test(document.getElementById("meldung").textContent));
+      if (!(await p.$(".kachel"))) gescheitert++;
+      await p.waitForTimeout(i * 5);
+      await p.evaluate(() => document.querySelector(".sw-oeffnen")?.click());
+    }
+    g.pruefe("20 schnelle Dateiwechsel während des Renderns: jede PDF geht auf", gescheitert === 0, `${gescheitert} gescheitert`);
+    await laden(p, hand.voll, 4);
+    g.pruefe("Neue PDF: keine Schwärzungen und kein Dialog der vorigen übrig",
+      (await zahl(p)).every((n) => n === 0) && (await p.$$(".sw-dialog")).length === 1 && !(await p.$(".sw-typ")) && (await gesamt(p)) === "");
+    await Promise.all([a.zu(), b.zu()]);
+  }
+
+  // ---------- Zurücknehmen und Annehmen ----------
+  async function schalten() {
+    const { p, zu } = await kontext();
+    await laden(p, pdf.voll, 3);
+    g.pruefe("Hauptseite: kein Kasten und kein Knopf „Personendaten vorschlagen“, keine Suche beim Laden",
+      !/Personendaten|Wortlisten/.test(await p.textContent("main")) && (await knoepfe(p)).every((t) => t === "Schwärzen") && (await stand(p)) === "" && (await gesamt(p)) === "");
+    await einstellen(p, 100, false);
+    const vorher2 = await speichern(p, 2);
+    await vorschlagen(p, true);
+    const nur1 = await zahl(p), summe = nur1[0] + 1;
+    g.pruefe("Erstes Öffnen sucht im ganzen Dokument; Vorschläge gelten nur auf der geöffneten Seite",
+      nur1[0] >= 11 && nur1[1] === 0 && nur1[2] === 0 && (await stand(p)) === `${summe} Vorschläge im Dokument, ${nur1[0]} auf dieser Seite`, `${nur1} · ${await stand(p)}`);
+    g.pruefe("Stand über den Seiten: geschwärzte und ungeschwärzte Seiten, direkt bei „Prüfen Sie die Ergebnisse …“",
+      (await gesamt(p)) === `Seite 1 ist geschwärzt (${nur1[0]} Stellen), Seiten 2 und 3 nicht. ${UEBERNAHME}` && await p.evaluate(() => document.getElementById("pruefHinweis").nextElementSibling.classList.contains("sw-gesamt")), await gesamt(p));
+    await p.click("text=Erneut suchen");
+    await p.waitForFunction(() => /im Dokument/.test(document.querySelector(".sw-stand [role=status]").textContent));
+    await frei(p);
+    g.pruefe("„Erneut suchen“ legt auf nicht geöffneten Seiten nichts an", String(await zahl(p)) === String(nur1), String(await zahl(p)));
+    await p.keyboard.press("Escape");
+    g.pruefe("Esc wirkt wie „Fertig“: Schwärzungen bleiben", !(await p.$(".sw-dialog[open]")) && String(await zahl(p)) === String(nur1));
+    g.pruefe("Unbearbeitete Seite 2 bleibt im PNG ohne Schwärzung, obwohl die Suche dort etwas fand", gleich(await speichern(p, 2), vorher2));
+    await oeffnen(p, 2);
+    const alle = await zahl(p);
+    g.pruefe("Editor von Seite 2 geöffnet: Vorschlag angelegt und angenommen, ohne neue Suche",
+      alle[0] === nur1[0] && alle[1] === 1 && (await stand(p)) === `${summe} Vorschläge im Dokument, 1 auf dieser Seite`, String(alle));
+    await p.click(".sw-fertig");
+    g.pruefe("Kachelknöpfe: Mehrzahl, Einzahl und ohne Schwärzung", (await knoepfe(p)).join("|") === `${alle[0]} Schwärzungen – bearbeiten|1 Schwärzung – bearbeiten|Schwärzen`, (await knoepfe(p)).join(" | "));
+    await oeffnen(p, 1);
+    const erklaerung = p.locator(".sw-leiste > .sw-warnung"), erklaerungstext = await erklaerung.textContent();
+    g.pruefe("Erklärtext im Editor sichtbar: nur auf diesem Gerät, ohne Gewähr, 0,8 MB Wortlisten",
+      await erklaerung.isVisible() && ["nur auf diesem Gerät", "ohne Gewähr", "unvollständig", "0,8 MB"].every((t) => erklaerungstext.includes(t)));
+    await p.click('[aria-label="Nächste Seite"]');
+    await p.click('[aria-label="Nächste Seite"]');
+    await p.waitForFunction(() => document.querySelector(".sw-titel").textContent === "Seite 3 schwärzen");
+    g.pruefe("Seite 3: „Keine Textebene …“ an Kachel und im Editor, Stand „0 auf dieser Seite“",
+      /Keine Textebene – nur Schwärzen von Hand möglich/.test(await p.locator(".kachel").nth(2).textContent()) &&
+        /Keine Textebene/.test(await p.textContent(".sw-hinweise")) && / 0 auf dieser Seite$/.test(await stand(p)));
+    await p.click(".sw-dokument > summary");
+    await p.click('[aria-label="Patient: alle zurücknehmen"]');
+    const ohne = await zahl(p);
+    g.pruefe("„Alle zurücknehmen“ je Typ wirkt auf allen geöffneten Seiten; Fokus geht auf „Alle annehmen“",
+      ohne[0] < alle[0] && ohne[1] === 0 && (await p.evaluate(() => document.activeElement.textContent)) === "Alle annehmen" && /zurückgenommen$/.test(await stand(p)), `${ohne} · ${await stand(p)}`);
+
+    await p.click('[aria-label^="Rechteck einfügen"]');
+    const mitHand = await zahl(p);
+    g.pruefe("Stand über den Seiten folgt Zurücknehmen und Schwärzen von Hand", (await gesamt(p)).startsWith(`Seiten 1 und 3 sind geschwärzt (${mitHand[0] + 1} Stellen), Seite 2 nicht. `) && mitHand[2] === 1, await gesamt(p));
+    await p.click("text=Erneut suchen");
+    await p.waitForFunction(() => /im Dokument/.test(document.querySelector(".sw-stand [role=status]").textContent));
+    await frei(p);
+    g.pruefe("„Erneut suchen“: Zurückgenommenes bleibt zurückgenommen, Rechteck von Hand bleibt, nichts doppelt",
+      mitHand[2] === 1 && String(await zahl(p)) === String(mitHand) && (await stand(p)).startsWith(`${summe} Vorschläge`), `${mitHand} → ${await zahl(p)}`);
+    await p.click("text=Alle Schwärzungen der Seite entfernen");
+    await p.click(".sw-fertig");
+
+    await einstellen(p, 100, false);
+    const menge = (b) => { let n = 0; for (let y = 0; y < b.h; y++) for (let x = 0; x < b.w; x++) if (schwarz(b, x, y)) n++; return n; };
+    const offen = menge(await speichern(p, 2));
+    await oeffnen(p, 1);
+    await p.click('[aria-label="Patient: alle annehmen"]');
+    await p.click(".sw-fertig");
+    const wieder = menge(await speichern(p, 2));
+    g.pruefe("Zurückgenommen = Text wieder im Bild, angenommen = wieder schwarz", wieder > offen + 500, `${offen} → ${wieder}`);
+    await oeffnen(p, 1);
+    await p.click(".sw-typ summary:has-text('Patient')");
+    const angabe = p.locator(".sw-angabe", { hasText: "Brandstätter" });
+    await angabe.click();
+    const aus = await zahl(p);
+    await angabe.click();
+    g.pruefe("Eine Angabe gemeinsam auf allen geöffneten Seiten aus- und einschaltbar; der Bereich bleibt aufgeklappt",
+      aus[1] === 0 && aus[0] < alle[0] && String(await zahl(p)) === String(alle) && await angabe.isVisible());
+
+    await p.click(".sw-rechteck >> nth=1");
+    const info = await p.textContent(".sw-info");
+    await p.hover(".sw-rechteck >> nth=0");
+    const ueber = await p.textContent(".sw-info");
+    const erstes = p.locator(".sw-rechteck").first();
+    g.pruefe("Typ und Begründung beim Antippen und Überfahren; „Vorschlag“ steht auf dem Rechteck",
+      /^Vorschlag – Geburtsdatum: .{8}/.test(info) && /^Vorschlag – Patient: .{8}/.test(ueber) && (await erstes.textContent()) === "Vorschlag", `${info} | ${ueber}`);
+    await erstes.focus();
+    await p.keyboard.press("Delete");
+    const n1 = await zahl(p);
+    await p.keyboard.press("Enter");
+    const n2 = await zahl(p);
+    g.pruefe("Einzelner Vorschlag: Entf nimmt zurück, Enter nimmt wieder an", n1[0] === alle[0] - 1 && n2[0] === alle[0], `${n1} · ${n2}`);
+    await p.click(".sw-stelle >> nth=0");
+    await p.click(".sw-ueberall");
+    g.pruefe("„Auf allen geöffneten Seiten zurücknehmen“ im Editor wirkt auch auf Seite 2", (await zahl(p))[1] === 0);
+    await p.click("text=Alle Schwärzungen der Seite entfernen");
+    g.pruefe("„Alle Schwärzungen der Seite entfernen“: Seite 1 ohne Schwärzung", (await zahl(p))[0] === 0);
+    g.pruefe("Alles zurückgenommen: „Keine Seite ist geschwärzt“ statt „keine gefunden“", (await gesamt(p)) === "Keine Seite ist geschwärzt. Bitte jede Seite prüfen.", await gesamt(p));
+    await p.click('[aria-label^="Rechteck einfügen"]');
+    g.pruefe("Einzahl: „(1 Stelle)“", (await gesamt(p)) === `Seite 1 ist geschwärzt (1 Stelle), Seiten 2 und 3 nicht. ${UEBERNAHME}`, await gesamt(p));
+    await zu();
+  }
+
+  // ---------- Von Hand: Maus, Tastatur, alle Ausgabewege ----------
+  async function vonHand() {
+    const { p, zu } = await kontext({ deviceScaleFactor: 1.5 });
+    await laden(p, pdf.voll, 3);
+    await oeffnen(p, 3);
+    const blatt = await p.locator(".sw-blatt").boundingBox();
+    const ziehen = async (x1, y1, x2, y2) => {
+      await p.mouse.move(x1, y1); await p.mouse.down();
+      await p.mouse.move((x1 + x2) / 2, (y1 + y2) / 2); await p.mouse.move(x2, y2); await p.mouse.up();
+    };
+    const punkt = (fx, fy) => [blatt.x + fx * blatt.width, blatt.y + fy * blatt.height];
+    const nahe = (a, b) => Math.abs(a - b) < 0.004;
+    await ziehen(...punkt(0.2, 0.15), ...punkt(0.4, 0.25));
+    const [k0] = await kaesten(p);
+    g.pruefe("Maus: Rechteck aufgezogen", nahe(k0.x1, 0.2) && nahe(k0.y1, 0.15) && nahe(k0.x2, 0.4) && nahe(k0.y2, 0.25), JSON.stringify(k0));
+    await ziehen(...punkt(0.3, 0.2), ...punkt(0.35, 0.22));
+    const [k1] = await kaesten(p);
+    g.pruefe("Maus: verschoben, Größe bleibt", nahe(k1.x1, 0.25) && nahe(k1.y1, 0.17) && nahe(k1.x2 - k1.x1, 0.2), JSON.stringify(k1));
+    const griff = await p.locator(".sw-griff.ru").boundingBox();
+    await ziehen(griff.x + 6, griff.y + 6, griff.x + 6 + 0.1 * blatt.width, griff.y + 6 + 0.05 * blatt.height);
+    const [k2] = await kaesten(p);
+    g.pruefe("Maus: Größe an der Ecke geändert, Gegenecke fest", nahe(k2.x1, k1.x1) && nahe(k2.y1, k1.y1) && nahe(k2.x2, k1.x2 + 0.1) && nahe(k2.y2, k1.y2 + 0.05), JSON.stringify(k2));
+    await p.click('[aria-label="Vergrößern"]');
+    const [k3] = await kaesten(p);
+    g.pruefe("Zoom ändert die Lage auf der Seite nicht", nahe(k3.x1, k2.x1) && nahe(k3.y2, k2.y2));
+
+    await p.click('[aria-label^="Rechteck einfügen"]');
+    const t0 = (await kaesten(p))[1];
+    await p.keyboard.press("ArrowRight");
+    await p.keyboard.press("ArrowDown");
+    const t1 = (await kaesten(p))[1];
+    await p.keyboard.press("Shift+ArrowRight");
+    const t2 = (await kaesten(p))[1];
+    await p.keyboard.press("Delete");
+    g.pruefe("Tastatur: einfügen, mit Pfeilen verschieben, mit Umschalt+Pfeil vergrößern, Entf löscht",
+      t1.x1 > t0.x1 && t1.y1 > t0.y1 && t2.x2 > t1.x2 && nahe(t2.x1, t1.x1) && (await kaesten(p)).length === 1);
+    await p.click(".sw-fertig");
+
+    for (const dpi of [100, 300]) {
+      await einstellen(p, dpi, false);
+      const ganz = await speichern(p, 3);
+      await einstellen(p, dpi, true);
+      const knapp = await speichern(p, 3), soll = zugeschnitten(ganz, RAND(dpi));
+      g.pruefe(`Von Hand, ${dpi} dpi: im Rechteck nur Schwarz, mit abgeschnittenen Rändern an derselben Stelle`,
+        nurSchwarz(ganz, k2) && gleich(knapp, soll) && nurSchwarz(knapp, k2, soll.l, soll.o, ganz.w, ganz.h));
+    }
+
+    await einstellen(p, 100, false);
+    const einzeln = [await speichern(p, 1), await speichern(p, 2), await speichern(p, 3)];
+    await p.evaluate(() => {
+      navigator.clipboard.write = async ([i]) => {
+        const b = new Uint8Array(await (await i.getType("image/png")).arrayBuffer());
+        window.kopie = btoa(Array.from(b, (c) => String.fromCharCode(c)).join(""));
+      };
+    });
+    const kopieren = async (klick) => {
+      await frei(p);
+      await p.evaluate(() => { window.kopie = null; });
+      await klick();
+      await p.waitForFunction(() => window.kopie);
+      return pngLesen(Buffer.from(await p.evaluate(() => window.kopie), "base64"));
+    };
+    g.pruefe("Kopieren einer Seite: dasselbe geschwärzte Bild wie beim Speichern",
+      gleich(await kopieren(() => p.locator(".kachel").nth(2).getByText("In Zwischenablage kopieren").click()), einzeln[2]) && nurSchwarz(einzeln[2], k2));
+    await p.click("#alleWaehlen");
+    await p.evaluate(() => { document.getElementById("zusammenfuegen").checked = true; });
+    const luecke = Math.round((2.5 * 100) / 25.4);
+    const imStapel = (b) => b.h === 3 * einzeln[0].h + 2 * luecke && nurSchwarz(b, k2, 0, -2 * (einzeln[0].h + luecke), einzeln[2].w, einzeln[2].h);
+    g.pruefe("Auswahl kopieren (zusammengefügt): Rechteck schwarz", imStapel(await kopieren(async () => { await p.click("#auswahlKopieren"); await p.click("text=Trotzdem kopieren"); })));
+    g.pruefe("Auswahl speichern (zusammengefügt): Rechteck schwarz", imStapel(await herunterladen(p, async () => { await p.click("#auswahlSpeichern"); await p.click("text=Trotzdem speichern"); })));
+    await frei(p);
+    const dls = [];
+    p.on("download", (d) => dls.push(d));
+    await p.click("#alleSpeichern");
+    await p.click("text=Trotzdem speichern");
+    await p.waitForFunction(() => /3 Bild\(er\) gespeichert/.test(document.getElementById("meldung").textContent));
+    const bilder = await Promise.all(dls.map(async (d) => pngLesen(readFileSync(await d.path()))));
+    g.pruefe("Alle Seiten speichern: drei Bilder, gleich den Einzelbildern", bilder.length === 3 && bilder.every((b, i) => gleich(b, einzeln[i])));
+    await zu();
+  }
+
+  // ---------- Warnung bei gemischten Seiten ----------
+  async function warnung() {
+    const { p, zu } = await kontext();
+    await p.evaluate(() => {
+      window.kopien = 0;
+      navigator.clipboard.write = async ([i]) => { await i.getType("image/png"); window.kopien++; };
+    });
+    const dls = [];
+    p.on("download", (d) => dls.push(d.suggestedFilename()));
+    await laden(p, hand.voll, 4);
+    await einstellen(p, 100, false);
+    await p.evaluate(() => { document.getElementById("zusammenfuegen").checked = true; });
+    const waehlen = async (...nrn) => {
+      await p.click("#keineWaehlen");
+      for (const nr of nrn) await p.locator(".kachel-kopf input").nth(nr - 1).check();
+    };
+    const WEGE = { "Auswahl kopieren": "#auswahlKopieren", "Auswahl speichern": "#auswahlSpeichern", "Alle Seiten speichern": "#alleSpeichern" };
+    const meldungLeer = () => p.evaluate(() => { document.getElementById("meldung").textContent = ""; });
+    const erledigt = () => p.waitForFunction(() => /gespeichert|kopiert/.test(document.getElementById("meldung").textContent));
+    /** Klickt und liefert den Text der Warnung; ohne Warnung wird das Ende abgewartet. */
+    const ausloesen = async (weg) => {
+      await frei(p);
+      await meldungLeer();
+      await p.click(WEGE[weg]);
+      await p.waitForFunction(() => document.querySelector(".sw-frage") || /gespeichert|kopiert/.test(document.getElementById("meldung").textContent));
+      return p.evaluate(() => document.querySelector(".sw-frage p")?.textContent ?? "");
+    };
+    const menge = async () => dls.length + (await p.evaluate(() => window.kopien));
+    const ohneWarnung = async (fall, wege = Object.keys(WEGE)) => {
+      for (const weg of wege) {
+        const vorher = await menge(), text = await ausloesen(weg);
+        g.pruefe(`${fall}, „${weg}“: keine Warnung, läuft durch`, text === "" && (await menge()) > vorher, text);
+      }
+    };
+
+    await waehlen(1, 2, 3, 4);
+    await ohneWarnung("Keine Seite geschwärzt");
+    await vorschlagen(p);
+    await p.locator(".sw-oeffnen").nth(1).click(); // nur Seite 2 bleibt geschwärzt
+    await p.waitForFunction(() => document.querySelector(".sw-titel").textContent === "Seite 2 schwärzen");
+    await p.click(".sw-fertig");
+    await oeffnen(p, 1);
+    await p.click("text=Alle Schwärzungen der Seite entfernen");
+    await p.click(".sw-fertig");
+    const soll = "Seite 2 ist geschwärzt, Seiten 1, 3 und 4 nicht. Trotzdem fortfahren?";
+    for (const weg of Object.keys(WEGE)) {
+      const art = weg.includes("kopieren") ? "Trotzdem kopieren" : "Trotzdem speichern";
+      const vorher = await menge();
+      const text = await ausloesen(weg);
+      const bereit = await p.evaluate(() => [document.activeElement.textContent, [...document.querySelectorAll(".sw-frage button")].map((k) => k.textContent).join("|")]);
+      await p.keyboard.press("Escape");
+      await frei(p);
+      const nachEsc = await p.evaluate((id) => [!document.querySelector(".sw-frage"), document.activeElement === document.querySelector(id), document.getElementById("meldung").textContent], WEGE[weg]);
+      await ausloesen(weg);
+      await p.click(".sw-frage >> text=Abbrechen");
+      await frei(p);
+      await p.waitForTimeout(500);
+      g.pruefe(`Gemischt, „${weg}“: Warnung nennt die Seiten, „Abbrechen“ vorausgewählt; Esc und Abbrechen speichern und kopieren nichts`,
+        text === soll && bereit[0] === "Abbrechen" && bereit[1] === `Abbrechen|${art}` && nachEsc[0] && nachEsc[1] && nachEsc[2] === "" && (await menge()) === vorher, `${text} · ${bereit} · ${nachEsc}`);
+      await ausloesen(weg);
+      await p.click(`text=${art}`);
+      await erledigt();
+      g.pruefe(`Gemischt, „${weg}“: „${art}“ führt aus`, (await menge()) > vorher, `${(await menge()) - vorher}`);
+    }
+    await waehlen(2);
+    await ohneWarnung("Nur eine Seite ausgewählt", ["Auswahl kopieren", "Auswahl speichern"]);
+    await waehlen(1, 3);
+    await ohneWarnung("Auswahl nur aus ungeschwärzten Seiten", ["Auswahl kopieren", "Auswahl speichern"]);
+    await meldungLeer();
+    await p.locator(".kachel").nth(1).getByText("Als PNG speichern").click();
+    await erledigt();
+    g.pruefe("Einzelne Seite über die Kachel: keine Warnung", !(await p.$(".sw-frage")));
+
+    await waehlen(1, 2, 3, 4);
+    await ausloesen("Alle Seiten speichern");
+    const vorher = await menge();
+    await p.setInputFiles("#dateiwahl", hand.voll); // z. B. PDF auf das Fenster gezogen
+    await p.waitForFunction(() => !document.querySelector(".sw-frage"));
+    await laden(p, hand.voll, 4);
+    g.pruefe("Andere PDF während der Warnung: Rückfrage schließt sich, nichts wird gespeichert", (await menge()) === vorher);
+    await vorschlagen(p);
+    await bearbeiten(p, 2, 3, 4);
+    const stellen = (await zahl(p)).reduce((a, b) => a + b);
+    g.pruefe("Alle Seiten geschwärzt: kürzerer Stand", (await gesamt(p)) === `Alle 4 Seiten sind geschwärzt (${stellen} Stellen). ${UEBERNAHME}`, await gesamt(p));
+    await waehlen(1, 2, 3, 4);
+    await ohneWarnung("Alle Seiten geschwärzt");
+    await zu();
+  }
+
+  // ---------- Bedienung: Farbschema, Breiten, Ziele, Finger, Tastatur ----------
+  async function bedienung(schema, breite) {
+    const finger = breite < 500, name = `${schema} ${breite} px`;
+    const { ctx, p, zu } = await kontext({ viewport: { width: breite, height: finger ? 812 : 900 }, hasTouch: finger, isMobile: finger }, schema);
+    await laden(p, pdf.voll, 3);
+    await vorschlagen(p);
+    const kachel = await p.$$eval(".sw-oeffnen", (l) => l.every((k) => k.getBoundingClientRect().height >= 44));
+    await p.evaluate(() => { document.activeElement.blur(); scrollTo(0, 0); });
+    await p.screenshot({ path: join(TMP, `sw-${breite}-${schema}-kacheln.png`), fullPage: true });
+    const hauptseite = await p.evaluate(bedienungsMaengel, "main");
+    const passt = await p.$$eval(".sw-oeffnen, .sw-gesamt", (l) => l.length === 4 && l.every((e) => {
+      const r = e.getBoundingClientRect();
+      return r.left >= 0 && r.right <= document.documentElement.clientWidth && e.scrollWidth <= e.clientWidth + 1;
+    }));
+    g.pruefe(`${name}: Hauptseite mit Stand und Kachelknöpfen: Kontrast ≥ 4,5:1, nichts abgeschnitten, kein waagrechtes Scrollen`,
+      passt && !hauptseite.kontrast.length && hauptseite.breit <= 0, JSON.stringify({ passt, kontrast: hauptseite.kontrast, breit: hauptseite.breit }));
+    await p.click("#alleSpeichern");
+    const frage = await p.evaluate(bedienungsMaengel, ".sw-frage");
+    const lage = await p.evaluate(() => {
+      const r = document.querySelector(".sw-frage").getBoundingClientRect();
+      return { innen: r.left >= 8 && r.right <= innerWidth - 8 && r.top >= 0 && r.bottom <= innerHeight, fokus: document.activeElement.textContent };
+    });
+    await p.screenshot({ path: join(TMP, `sw-${breite}-${schema}-warnung.png`) });
+    await p.keyboard.press("Enter");
+    const zu_ = await p.waitForSelector(".sw-frage", { state: "detached", timeout: 3000 }).then(() => true, () => false);
+    await frei(p);
+    const gespeichert = /gespeichert|erzeugt/.test(await p.textContent("#meldung"));
+    g.pruefe(`${name}: Warnung vollständig sichtbar, Ziele ≥ 44 px, Kontrast ≥ 4,5:1, Eingabetaste bricht ab`,
+      lage.innen && lage.fokus === "Abbrechen" && frage.geprueft === 2 && !frage.klein.length && !frage.kontrast.length && frage.breit <= 0 && zu_ && !gespeichert, JSON.stringify({ ...frage, ...lage }));
+    await oeffnen(p, 1);
+    await p.click(".sw-stelle >> nth=0");
+    await p.click(".sw-dokument > summary");
+    await p.click(".sw-typ summary >> nth=0");
+    const dialog = await p.evaluate(bedienungsMaengel, ".sw-dialog");
+    await p.locator(".sw-dokument").evaluate((d) => d.scrollIntoView());
+    await p.screenshot({ path: join(TMP, `sw-${breite}-${schema}-uebersicht.png`) });
+    await p.click(".sw-dokument > summary");
+    await p.locator(".sw-leiste").evaluate((d) => d.scrollTo(0, 0));
+    await p.screenshot({ path: join(TMP, `sw-${breite}-${schema}-editor.png`) });
+    g.pruefe(`${name}: Ziele ≥ 44 px, Kontrast ≥ 4,5:1, kein waagrechtes Scrollen (Editor mit Übersicht)`,
+      kachel && dialog.geprueft > 10 && !dialog.klein.length && !dialog.kontrast.length && dialog.breit <= 0, JSON.stringify(dialog));
+    if (finger) {
+      await p.click('[aria-label="Nächste Seite"]');
+      await p.click('[aria-label="Nächste Seite"]');
+      await p.waitForFunction(() => document.querySelector(".sw-titel").textContent === "Seite 3 schwärzen" && document.querySelector(".sw-blatt canvas"));
+      const b = await p.locator(".sw-blatt").boundingBox();
+      const cdp = await ctx.newCDPSession(p);
+      const tippen = (type, x, y) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
+      await tippen("touchStart", b.x + 60, b.y + 60);
+      for (let i = 1; i <= 5; i++) await tippen("touchMove", b.x + 60 + i * 16, b.y + 60 + i * 8);
+      await tippen("touchEnd");
+      const [k] = await kaesten(p);
+      g.pruefe(`${name}: Finger zieht ein Rechteck auf`, !!k && Math.abs((k.x2 - k.x1) * b.width - 80) < 2 && Math.abs((k.y2 - k.y1) * b.height - 40) < 2, JSON.stringify(k));
+      await p.touchscreen.tap(b.x + 20, b.y + 250);
+      const abgewaehlt = !(await p.$(".sw-rechteck.gewaehlt"));
+      await p.touchscreen.tap(b.x + 100, b.y + 60 + 40 + 15);
+      g.pruefe(`${name}: Antippen 15 px daneben trifft (Ziel 44 px)`, abgewaehlt && (await p.$(".sw-rechteck.gewaehlt")) !== null);
+    } else {
+      await p.keyboard.press("Escape");
+      await p.locator(".sw-oeffnen").first().focus();
+      await p.keyboard.press("Enter");
+      await p.waitForSelector(".sw-blatt canvas");
+      let i = 0;
+      while (i++ < 25 && !(await p.evaluate(() => document.activeElement.classList.contains("sw-rechteck")))) await p.keyboard.press("Tab");
+      const rahmen = await p.evaluate(() => { const c = getComputedStyle(document.activeElement); return `${c.outlineStyle} ${c.outlineWidth}`; });
+      await p.keyboard.press("Delete");
+      const zurueck = await p.evaluate(() => document.activeElement.classList.contains("aus"));
+      await p.keyboard.press("Escape");
+      g.pruefe(`${name}: Editor nur mit der Tastatur bedienbar, Fokus sichtbar und nach dem Schließen wieder auf „Schwärzen“`,
+        i <= 25 && rahmen === "solid 3px" && zurueck && await p.evaluate(() => document.activeElement.classList.contains("sw-oeffnen")), `${i} Tabs, ${rahmen}, ${zurueck}`);
+    }
+    await zu();
+  }
+
+  // ---------- Service Worker, Lizenzen ----------
+  async function nachladen() {
+    const eigener = await serverStarten(); // eigener Server, wird für den Offline-Test gesperrt
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    try {
+      ctx.setDefaultTimeout(15000);
+      const p = await ctx.newPage();
+      p.on("pageerror", (e) => befunde.fehler.push(e.message));
+      const sw = readFileSync(join(PROJEKT, "dist-web", "sw.js"), "utf8");
+      const liste = (name) => JSON.parse(new RegExp(`const ${name} = (\\[.*?\\]);`).exec(sw)[1]);
+      const erkennung = liste("NACHLADEN").filter((d) => d.startsWith("assets/"));
+      const imCache = () => p.evaluate(async () => {
+        const aus = {};
+        for (const n of await caches.keys()) aus[n] = (await (await caches.open(n)).keys()).map((r) => new URL(r.url).pathname.slice(1));
+        return aus;
+      });
+      await p.goto(eigener.url + "/");
+      await p.waitForFunction(() => navigator.serviceWorker.controller);
+      const [vorab] = Object.values(await imCache());
+      g.pruefe("Service Worker: Erkennung und Lizenztexte nicht vorab im Cache, Schwärzen von Hand schon",
+        vorab.length === liste("DATEIEN").length && !vorab.some((d) => /erkennung|lizenztexte/.test(d)) && vorab.some((d) => /schwaerzen-.*\.js/.test(d)));
+      await laden(p, pdf.voll, 3);
+      g.pruefe("Vor dem ersten Öffnen des Editors keine Datei der Erkennung angefragt", !eigener.protokoll.some((a) => a.pfad.includes("/erkennung/")));
+      await vorschlagen(p);
+      await p.waitForFunction(async (n) => (await (await caches.open((await caches.keys())[0])).keys()).filter((r) => r.url.includes("/erkennung/")).length === n, erkennung.length).catch(() => {});
+      const [danach] = Object.values(await imCache());
+      g.pruefe(`Service Worker: nach dem ersten Gebrauch alle ${erkennung.length} Teile im Cache`, erkennung.length > 5 && erkennung.every((d) => danach.includes(d)));
+      eigener.gesperrt = true;
+      await ctx.setOffline(true);
+      await p.reload();
+      await laden(p, pdf.voll, 3);
+      await vorschlagen(p);
+      g.pruefe("Offline nach dem ersten Gebrauch: Vorschläge funktionieren", (await p.$$(".sw-typ")).length > 5);
+      eigener.gesperrt = false;
+      await ctx.setOffline(false);
+      eigener.neueVersion = "neu-im-test";
+      await p.evaluate(async () => {
+        const reg = await navigator.serviceWorker.getRegistration();
+        await reg.update();
+        const neu = reg.installing || reg.waiting;
+        if (neu && neu.state !== "installed") await new Promise((r) => neu.addEventListener("statechange", () => neu.state === "installed" && r()));
+      });
+      const neu = (await imCache())["pdf-zu-bild-neu-im-test"] ?? [];
+      g.pruefe("Update: schon geladene Wortlisten wandern in den neuen Cache", erkennung.every((d) => neu.includes(d)), `${neu.length} Dateien`);
+
+      await p.click("#lizenzen > summary");
+      const verweis = p.locator("#lizenzen a[href='/lizenztexte/SCOWL-Copyright.txt']");
+      await verweis.waitFor();
+      const text = await p.textContent("#lizenzen");
+      const { QUELLEN } = await import("personendaten-erkennung/quellen");
+      g.pruefe(`Lizenzen: alle ${QUELLEN.length} Quellen der Wortlisten mit Stand und Lizenz angezeigt`, QUELLEN.every((q) => [q.was, q.quelle, q.stand, q.lizenz].every((t) => text.includes(t))));
+      const [fenster] = await Promise.all([ctx.waitForEvent("page"), verweis.click()]);
+      await fenster.waitForLoadState();
+      g.pruefe("Lizenztext öffnet sich als Text (nicht die Startseite aus dem Service Worker)", /Kevin Atkinson/.test(await fenster.textContent("body")) && !(await fenster.$("#ablage")));
+    } finally {
+      await ctx.close();
+      await eigener.schliessen();
+    }
+  }
+
+  async function fehlerfall() {
+    const { ctx, p, zu } = await kontext();
+    await ctx.route("**/erkennung/**", (r) => r.abort());
+    await laden(p, pdf.voll, 3);
+    await oeffnen(p, 1);
+    await p.waitForFunction(() => /Suche fehlgeschlagen/.test(document.querySelector(".sw-stand").textContent));
+    const text = await p.textContent(".sw-hinweise"), leer = await gesamt(p);
+    await p.click('[aria-label^="Rechteck einfügen"]');
+    g.pruefe("Wortlisten nicht erreichbar: verständliche Meldung im Editor, Schwärzen von Hand geht weiter",
+      /Wortlisten konnten nicht geladen werden/.test(text) && (await zahl(p))[0] === 1 && !(await p.$(".sw-typ")), text);
+    g.pruefe("Suche fehlgeschlagen: steht so über den Seiten, nicht „keine Personendaten gefunden“",
+      leer === "Die Suche nach Personendaten ist fehlgeschlagen. Keine Seite ist geschwärzt. Bitte jede Seite prüfen." &&
+        (await gesamt(p)).startsWith("Die Suche nach Personendaten ist fehlgeschlagen. Seite 1 ist geschwärzt (1 Stelle), Seiten 2 und 3 nicht."), leer);
+    await p.click(".sw-fertig");
+    await oeffnen(p, 2);
+    g.pruefe("Zweites Öffnen startet die Suche nicht von selbst neu", /Suche fehlgeschlagen/.test(await stand(p)));
+    await zu(true); // Ladefehler in der Konsole sind hier erwartet
+  }
+
+  // ---------- Editor schließen, während die Suche läuft ----------
+  async function unterbrechen() {
+    const { ctx, p, zu } = await kontext();
+    let weiter;
+    const halt = new Promise((r) => { weiter = r; });
+    await ctx.route("**/erkennung/**", async (r) => { await halt; await r.continue(); });
+    await laden(p, pdf.voll, 3);
+    await oeffnen(p, 1);
+    const laeuft = await stand(p);
+    await p.click(".sw-fertig");
+    await p.waitForFunction(() => /Personendaten werden gesucht/.test(document.getElementById("meldung").textContent));
+    weiter();
+    await p.waitForFunction(() => /^Suche beendet\. Seite 1 ist geschwärzt/.test(document.getElementById("meldung").textContent));
+    g.pruefe("Während der Suche geschlossen: Stand und Ergebnis stehen auf der Hauptseite, Kacheln zählen",
+      laeuft === "Personendaten werden gesucht …" && (await zahl(p))[0] >= 11, laeuft);
+    await zu();
+  }
+
+  // ---------- Ränder der Editor-Leiste, mit sichtbaren Bildlaufleisten wie unter Windows ----------
+  async function raender() {
+    const mitLeisten = await browserStarten({ bildlaufleisten: true });
+    try {
+      await Promise.all([375, 1280, 1920, 2560].map(async (breite) => {
+        const { p, zu } = await kontext({ viewport: { width: breite, height: 900 } }, "hell", mitLeisten);
+        await laden(p, pdf.voll, 3);
+        const seitenleiste = await p.evaluate(() => { document.body.style.minHeight = "3000px"; return innerWidth - document.documentElement.clientWidth; });
+        await vorschlagen(p, true);
+        await p.click('[aria-label^="Rechteck einfügen"]'); // „Löschen“ steht in der Liste
+        await p.locator(".sw-stelle").last().scrollIntoViewIfNeeded();
+        const m = await p.evaluate(() => {
+          const sicht = document.documentElement.clientWidth, r = (e) => e.getBoundingClientRect();
+          const d = document.querySelector(".sw-dialog"), kopf = [...d.querySelector(".sw-kopf").children], leiste = d.querySelector(".sw-leiste");
+          const knoepfe = [...d.querySelectorAll("button")].filter((k) => r(k).width);
+          const [einf, fertig] = kopf.slice(-2);
+          const flaeche = [r(leiste).left + parseFloat(getComputedStyle(leiste).paddingLeft), r(leiste).left + leiste.clientLeft + leiste.clientWidth - 12];
+          return {
+            sicht, dialog: r(d).right, ueber: [document.documentElement, d, d.querySelector(".sw-kopf"), leiste].map((e) => e.scrollWidth - e.clientWidth),
+            links: Math.min(...kopf.map((e) => r(e).left)), rechts: sicht - Math.max(...kopf.map((e) => r(e).right)),
+            abstand: r(fertig).left - r(einf).right, zeile: r(fertig).top - r(einf).top, namen: [einf.textContent, fertig.textContent],
+            ausserhalb: knoepfe.filter((k) => r(k).left < 11.5 || r(k).right > sicht - 11.5 || k.scrollWidth > k.clientWidth + 1).map((k) => `${k.textContent} ${r(k).left}–${r(k).right}`),
+            liste: [...leiste.children].filter((e) => r(e).width && (r(e).left < flaeche[0] - 0.5 || r(e).right > flaeche[1] + 0.5)).map((e) => e.className),
+          };
+        });
+        await p.screenshot({ path: join(TMP, `sw-rand-${breite}.png`) });
+        g.pruefe(`Editor ${breite} px mit Bildlaufleiste: nichts angeschnitten, kein Überlaufen, Rand rechts wie links`,
+          seitenleiste > 0 && m.dialog <= m.sicht && m.ueber.every((n) => n <= 0) && Math.round(m.links) === 12 && m.rechts >= 11.5 && !m.ausserhalb.length && !m.liste.length, JSON.stringify(m));
+        g.pruefe(`Editor ${breite} px: „Fertig“ als letzter Knopf in derselben Zeile rund 24 px rechts neben „Einfügen“`,
+          m.namen.join() === "Einfügen,Fertig" && Math.abs(m.abstand - 24) <= 1 && Math.abs(m.zeile) < 1, `${m.abstand} px`);
+        await zu();
+      }));
+    } finally { await mitLeisten.close(); }
+  }
+
+  async function ohneFunde() {
+    const { p, zu } = await kontext();
+    await laden(p, pdf.leer, 1);
+    await vorschlagen(p);
+    g.pruefe("Ohne Funde: „Keine Personendaten gefunden – bitte trotzdem jede Seite prüfen.“",
+      (await gesamt(p)) === "Keine Personendaten gefunden – bitte trotzdem jede Seite prüfen." && await p.isVisible(".sw-gesamt") && (await knoepfe(p))[0] === "Schwärzen", await gesamt(p));
+    await zu();
+  }
+
+  // ---------- Lebenslauf: Was findet die Erkennung? Regeln gehören ins Paket, Übersehenes ist hier kein Fehler ----------
+  async function lebenslauf() {
+    const { p, zu } = await kontext();
+    await laden(p, pdf.lebenslauf, 1);
+    await vorschlagen(p, true);
+    const funde = await p.$$eval(".sw-stelle", (l) => l.map((k) => `${k.querySelector("b").textContent.replace(/^\d+\. /, "")}: ${k.querySelector("span").textContent}`));
+    const soll = ["Henrike Falkenrath", "Ahornstraße 27", "35037", "06421 5550123", "0151 23456789", "henrike.falkenrath@example.org", "22.07.1984", "Krankenhaus Lahnblick"];
+    const fehlt = soll.filter((t) => !funde.some((f) => f.includes(t)));
+    const kopf = await kaesten(p);
+    g.pruefe("Lebenslauf: Name als Überschrift, Anschrift, Telefon, E-Mail, Geburtsdatum und Arbeitgeber vorgeschlagen",
+      !fehlt.length && kopf.some((k) => k.y1 < 0.13), fehlt.length ? `fehlt: ${fehlt.join(", ")}` : `${funde.length} Funde`);
+    g.abschnitt(`Lebenslauf, alle Funde: ${funde.join(" | ")}`);
+    await p.click(".sw-fertig");
+    await p.screenshot({ path: join(TMP, "sw-lebenslauf.png"), fullPage: true });
+    writeFileSync(join(TMP, "sw-lebenslauf-seite.png"), await rohSpeichern(p));
+    await zu();
+  }
+
+  try {
+    const quelle = readFileSync(join(PROJEKT, "src/schwaerzen/vorschlaege.ts"), "utf8");
+    const ops = [...quelle.match(/OPS = \{([^}]*)\}/)[1].matchAll(/(\w+): (\d+)/g)];
+    g.pruefe("OPS-Nummern stimmen mit der installierten pdf.js-Version überein", ops.length === 5 && ops.every(([, k, v]) => PDFJS_OPS[k] === Number(v)));
+    const lauf = async (name, fn) => {
+      try { await fn(); } catch (e) { g.pruefe(`${name}: läuft durch`, false, String(e.message).split("\n").slice(0, 3).join(" ")); }
+    };
+    // Höchstens fünf Abschnitte zugleich, damit der Rechner nicht überlastet und nichts nur aus Zeitnot scheitert
+    await Promise.all([lauf("Druck-PDF", druck), lauf("Sonderfälle", sonderfaelle), lauf("Schalten", schalten), lauf("Von Hand", vonHand)]);
+    await Promise.all([
+      ...["dunkel", "hell"].flatMap((s) => [375, 1280].map((b) => lauf(`Bedienung ${s} ${b}`, () => bedienung(s, b)))),
+      lauf("Nachladen", nachladen),
+    ]);
+    await Promise.all([lauf("Fehlerfall", fehlerfall), lauf("Unterbrechen", unterbrechen), lauf("Ränder", raender), lauf("Lebenslauf", lebenslauf), lauf("Ohne Funde", ohneFunde), lauf("Warnung", warnung)]);
+    g.pruefe("Keine CSP-Verstöße und Skriptfehler", !befunde.fehler.length, befunde.fehler.join(" | "));
+    g.pruefe("Keine Anfragen an andere Adressen", !befunde.fremd.length, befunde.fremd.join(", "));
+    const falsch = server.protokoll.filter((a) => a.status !== 200 && a.status !== 0);
+    g.pruefe("Server: keine fehlenden Dateien", !falsch.length, JSON.stringify(falsch));
+  } finally {
+    await browser.close();
+    await server.schliessen();
+  }
+  return g;
+}
