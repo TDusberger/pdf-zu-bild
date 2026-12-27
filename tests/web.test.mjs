@@ -209,7 +209,7 @@ export async function ausfuehren() {
   const cache = (p) => routenAnwenden(routen, p).header["cache-control"];
   const swListe = JSON.parse(/const DATEIEN = (\[.*?\]);/.exec(readFileSync(join(WEB, "sw.js"), "utf8"))[1]);
   const assets = pfade.filter((p) => p.startsWith("/assets/"));
-  const ikonen = ["/icon.svg", "/icon-192.png", "/icon-512.png", "/manifest.webmanifest"];
+  const ikonen = ["/icon.svg", "/icon-192.png", "/icon-512.png", "/icon-maskable-512.png", "/apple-touch-icon.png", "/manifest.webmanifest"];
   g.pruefe("Cache: /, /index.html, /sw.js no-cache; kein /farbschema.js mehr", ["/", "/index.html", "/sw.js"].every((p) => cache(p) === "no-cache") && !pfade.includes("/farbschema.js") && !JSON.stringify(VERCEL_JSON).includes("farbschema"));
   const code = assets.filter((p) => /\.(js|css)$/.test(p)), schriftdateien = assets.filter((p) => /\.woff2$/.test(p));
   g.pruefe(`Cache: gehashte assets (${code.length} Code, ${schriftdateien.length} Schriften) 1 Jahr immutable`,
@@ -295,10 +295,22 @@ export async function ausfuehren() {
     const favicon = await p.$$eval('link[rel="icon"]', (l) => l.map((x) => x.getAttribute("href")));
     const faviconSvg = readFileSync(join(WEB, "favicon.svg"), "utf8");
     const iconSvg = readFileSync(join(WEB, "icon.svg"), "utf8"), manifestFarben = JSON.parse(readFileSync(join(WEB, "manifest.webmanifest"), "utf8"));
-    g.pruefe("Favicon und App-Icon (Manifest) wie www.dusberger.com: weißes Schlüsselloch auf Schieferblau, kein Petrol/Kupfer; Manifest-Farben im Seitengrund #F2F3F2",
-      favicon.join() === "/favicon.ico,/favicon.svg" && [faviconSvg, iconSvg].every((t) => t.includes('fill="#1f3a5f"') && t.includes('d="M6.5 11 L13.5 11 L15 22 L5 22 Z"') && !/#0f3b3d|#e8b98a|#c3d5d3/i.test(t)) &&
-        manifestFarben.theme_color === "#f2f3f2" && manifestFarben.background_color === "#f2f3f2" &&
-        readFileSync(join(WEB, "favicon.ico")).readUInt32LE(0) === 0x00010000, favicon.join());
+    // Eigenes Icon (Auftrag 11, erzeugt in ../dusberger-com mit npm run werkzeug-icons): App-Icon mit Schlüsselloch
+    // und Abzeichen „Bild“, Favicon vereinfacht (nur das Bild-Zeichen weiß auf Schieferblau)
+    const pngMasse = (b) => b.readUInt32BE(0) === 0x89504e47 ? `${b.readUInt32BE(16)}×${b.readUInt32BE(20)}` : null;
+    const ico = readFileSync(join(WEB, "favicon.ico"));
+    const icoBilder = [0, 1].map((i) => { const e = 6 + 16 * i; return `${ico[e]}:${pngMasse(ico.subarray(ico.readUInt32LE(e + 12), ico.readUInt32LE(e + 12) + ico.readUInt32LE(e + 8)))}`; }).join();
+    const masse = Object.fromEntries(["icon-192.png", "icon-512.png", "icon-maskable-512.png", "apple-touch-icon.png"].map((d) => [d, pngMasse(readFileSync(join(WEB, d)))]));
+    const apple = await p.$eval('link[rel="apple-touch-icon"]', (l) => l.getAttribute("href"));
+    g.pruefe("Eigenes Icon: Favicon mit Zeichen „bild“ weiß auf Schieferblau; App-Icon (icon.svg) mit Schlüsselloch und Abzeichen „bild“; kein Petrol/Kupfer",
+      favicon.join() === "/favicon.ico,/favicon.svg" && faviconSvg.includes('data-zeichen="bild"') && faviconSvg.includes('fill="#1f3a5f"') && !faviconSvg.includes("M6.5 11 L13.5 11") &&
+        iconSvg.includes('data-zeichen="bild"') && iconSvg.includes('d="M6.5 11 L13.5 11 L15 22 L5 22 Z"') && [faviconSvg, iconSvg].every((t) => !/#0f3b3d|#e8b98a|#c3d5d3/i.test(t)), favicon.join());
+    g.pruefe("Icon-Größen: favicon.ico 16+32, App-Icons 192/512, maskable 512, Apple-Touch-Icon 180 (verlinkt)",
+      ico.readUInt16LE(4) === 2 && icoBilder === "16:16×16,32:32×32" && masse["icon-192.png"] === "192×192" && masse["icon-512.png"] === "512×512" &&
+        masse["icon-maskable-512.png"] === "512×512" && masse["apple-touch-icon.png"] === "180×180" && apple === "/apple-touch-icon.png", JSON.stringify({ icoBilder, masse, apple }));
+    g.pruefe("Manifest: Icons inkl. „maskable“, Farben im Seitengrund #F2F3F2",
+      manifestFarben.theme_color === "#f2f3f2" && manifestFarben.background_color === "#f2f3f2" &&
+        manifestFarben.icons.some((i) => i.src === "icon-maskable-512.png" && i.purpose === "maskable") && manifestFarben.icons.some((i) => i.src === "icon-512.png" && !i.purpose), JSON.stringify(manifestFarben.icons));
     const kopfBox = await p.evaluate(() => ({ h1: document.querySelectorAll("h1").length, titel: document.querySelector("h1").textContent, leisteVorTitel: document.querySelector(".dk-kopf").compareDocumentPosition(document.querySelector("h1")) & Node.DOCUMENT_POSITION_FOLLOWING }));
     g.pruefe("Seitenkopf: genau eine h1 „PDF zu Bild“ unter der Kopfleiste, Einleitung darunter",
       kopfBox.h1 === 1 && kopfBox.titel === "PDF zu Bild" && kopfBox.leisteVorTitel > 0 && await p.isVisible(".kopf .untertitel"), JSON.stringify(kopfBox));

@@ -93,7 +93,7 @@ Technik: Vite, TypeScript (ohne Framework), [pdf.js](https://mozilla.github.io/p
 | `src/style.css`, `src/web.css` | Grundgestaltung bzw. Rahmen, Farben und Schriften wie www.dusberger.com |
 | `src/gemeinsam/kopf/` | gemeinsame Kopfleiste (Kopie aus `../dusberger-com`, nicht von Hand ändern) |
 | `src/fonts/` | Schriften Inter und Outfit mit Lizenztexten (SIL OFL 1.1) |
-| `web/public/` | Manifest, Icons (`npm run icons` erzeugt die PNGs aus `icon.svg`) |
+| `web/public/` | Manifest, Icons (eigenes Icon aus `../dusberger-com/docs/icons/pdf-zu-bild`, übernommen mit `npm run icons`) |
 | `web/sw.js` | Vorlage des Service Workers; der Build setzt Dateiliste und Version ein |
 | `vercel.json` | Vercel-Build-Einstellungen, Sicherheits-Header (CSP usw.) und Cache-Regeln |
 | `scripts/check-build-web.mjs` | Prüfung nach dem Build (siehe [Bauen](#bauen)) |
@@ -148,7 +148,7 @@ Der Build prüft anschließend (`scripts/check-build-web.mjs`):
 | `assets/erkennung/` | Erkennung und Wortlisten (erst beim ersten Gebrauch geladen und zwischengespeichert) |
 | `lizenztexte/` | Lizenztexte zu den Wortlisten |
 | `sw.js` | Service Worker für die Offline-Nutzung |
-| `manifest.webmanifest`, `icon.svg`, `icon-192.png`, `icon-512.png` | Web-App-Manifest und Icons (Installation als App) |
+| `manifest.webmanifest`, `icon.svg`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `apple-touch-icon.png` | Web-App-Manifest und Icons (Installation als App; Schlüsselloch mit Abzeichen „Bild“) |
 
 ### Veröffentlichen auf Vercel
 

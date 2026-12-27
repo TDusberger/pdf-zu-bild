@@ -44,16 +44,17 @@ export const HTML: Htmltexte = {
   // Farben und Schriften wie www.dusberger.com (Schieferblau, Outfit/Inter, Auftrag 10); nur helles Erscheinungsbild (seit
   // Auftrag 09 der Startseite kein Dunkelmodus, kein farbschema.js). Die Gestaltung steht in src/web.css
   // und wird nur von plattform-web.ts geladen. theme-color: Seitengrund der gemeinsamen Kopfleiste.
-  // Favicon und App-Icons (Manifest): schieferblaues „Schlüsselloch“ wie www.dusberger.com.
+  // Favicon und App-Icons (Manifest): eigenes Icon (Auftrag 11) – Schlüsselloch mit Abzeichen „Bild“,
+  // Favicon vereinfacht (nur das Bild-Zeichen); erzeugt in ../dusberger-com (npm run werkzeug-icons).
   kopfZusatz: `<meta name="description" content="PDF-Seiten als Bilder kopieren oder speichern – die Verarbeitung erfolgt vollständig im Browser." />
   <meta name="color-scheme" content="light" />
   <meta name="theme-color" content="#f2f3f2" />
   <link rel="preload" href="/src/fonts/inter-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="preload" href="/src/fonts/outfit-latin-300-normal.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="manifest" href="./manifest.webmanifest" />
-  <link rel="icon" href="/favicon.ico" sizes="32x32" />
+  <link rel="icon" href="/favicon.ico" sizes="16x16 32x32" />
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-  <link rel="apple-touch-icon" href="./icon-192.png" />`,
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" />`,
   // Gemeinsame Kopfleiste wie www.dusberger.com: {{kopfleiste}} setzt vite.config.ts beim Build mit
   // kopfHtml({ sprache: "de", aktuell: "pdf-zu-bild" }) aus src/gemeinsam/kopf/kopf.ts ein. Der Sprung-Link
   // gehört zur Seite; das <header class="kopf"> (Titel + Einleitung) folgt direkt dahinter.

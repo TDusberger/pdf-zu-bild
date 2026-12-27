@@ -92,7 +92,7 @@ for (const d of dateien.filter((d) => /\.js$/.test(d) && !worker.includes(d))) {
 }
 
 // ---- 4) Pflichtdateien ----
-for (const d of ["sw.js", "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png"]) {
+for (const d of ["sw.js", "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png", "icon-maskable-512.png", "apple-touch-icon.png"]) {
   if (!dateien.includes(d)) fehler(`Pflichtdatei fehlt: ${d}`);
 }
 for (const d of dateien.filter((d) => d.split("/").pop() === ".htaccess")) {
