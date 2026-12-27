@@ -1,4 +1,5 @@
-// Quellen und Lizenzen der Wortlisten aus personendaten-erkennung, angezeigt in „Lizenzen“ (Fußzeile).
+// Quellen und Lizenzen der Wortlisten aus personendaten-erkennung, angezeigt in „Lizenzen“ (gemeinsame Fußzeile;
+// Linkfarbe auf dem Blau kommt aus kopf.css).
 // Wird erst beim Aufklappen geladen, damit index.html nicht wächst. Die Lizenztexte liegen unter /lizenztexte/
 // (vite.config.ts kopiert sie aus dem Paket).
 import { QUELLEN } from "personendaten-erkennung/quellen";
@@ -9,7 +10,6 @@ const verweis = (adresse: string, text: string) => {
   a.textContent = text;
   a.target = "_blank";
   a.rel = "noopener noreferrer";
-  a.style.color = "var(--auf-blau)"; // heller Text auf dem schieferblauen Band
   return a;
 };
 const eintrag = (name: string, ...teile: (string | Node)[]) => {

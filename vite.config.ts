@@ -4,7 +4,7 @@ import { copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } fro
 import { join, relative, resolve } from "node:path";
 import { HTML } from "./src/texte.ts";
 // Gemeinsame Kopfleiste (Kopie aus ../dusberger-com, nicht von Hand ändern) – für {{kopfleiste}}
-import { kopfHtml, quellcodeLinkHtml } from "./src/gemeinsam/kopf/kopf.ts";
+import { fussHtml, kopfHtml } from "./src/gemeinsam/kopf/kopf.ts";
 
 const WURZEL = import.meta.dirname;
 
@@ -53,13 +53,11 @@ function texteEinsetzen(): Plugin {
     lizenzOutfit: htmlMaskieren(readFileSync(resolve(WURZEL, "src/fonts/OFL-Outfit.txt"), "utf8").trim()),
     // Kopfleiste wie www.dusberger.com (Logo, „Werkzeuge ▾“, Quellcode, Über mich, Kontakt, Handy-Menü)
     kopfleiste: kopfHtml({ sprache: "de", aktuell: "pdf-zu-bild" }),
-    // Jahr in der Fußzeile („© <Jahr> Thorsten Dusberger“), beim Build eingesetzt wie auf der Startseite
-    jahr: String(new Date().getFullYear()),
-    // Link „Quellcode (MIT)“ auf das öffentliche Repository (Adresse aus apps.ts)
-    quellcode: quellcodeLinkHtml("pdf-zu-bild"),
   };
   const ersetzen = (s: string): string =>
     s.replace(/\{\{(\w+)\}\}/g, (m, k: string) => {
+      // Gemeinsame Fußzeile aus dem Kopf-Modul (Hinweis lokal, ©, Impressum, Datenschutz, Quellcode (MIT), Lizenzen)
+      if (k === "fuss") return fussHtml({ aktuell: "pdf-zu-bild", lizenzen: ersetzen(html.lizenzen) });
       if (k in html) return ersetzen(html[k]);
       if (k in zusatz) return zusatz[k];
       throw new Error(`Unbekannter Platzhalter ${m} in index.html`);

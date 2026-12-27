@@ -379,6 +379,8 @@ export async function ausfuehren() {
     const ohneWarnung = async (fall, wege = Object.keys(WEGE)) => {
       for (const weg of wege) {
         const vorher = await menge(), text = await ausloesen(weg);
+        // Das download-Ereignis kann kurz nach der Meldung „gespeichert“ eintreffen – bis 3 s darauf warten
+        for (let i = 0; i < 30 && (await menge()) <= vorher; i++) await p.waitForTimeout(100);
         g.pruefe(`${fall}, „${weg}“: keine Warnung, läuft durch`, text === "" && (await menge()) > vorher, text);
       }
     };

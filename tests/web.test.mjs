@@ -1,7 +1,7 @@
 // Web-Variante (dist-web/) über einen lokalen HTTP-Server, der dist-web unter „/“ ausliefert – wie
 // später auf Vercel (https://pdf.dusberger.com/). Die Header (CSP usw.) kommen aus vercel.json und
 // werden mit @vercel/routing-utils angewandt (tests/vercel-server.mjs), damit CSP-Verstöße hier
-// auffallen (→ Fehlschlag). Headless Edge, keine sichtbaren Fenster, Ordnerdialog nur als Attrappe (OPFS).
+// auffallen (→ Fehlschlag). Headless Edge, keine sichtbaren Fenster, Ordnerdialog („Alle Seiten speichern“) nur als Attrappe.
 import { createServer } from "node:http";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -169,7 +169,6 @@ export async function ausfuehren() {
     return g;
   }
   const { test } = await fixturesErzeugen();
-  const pdfBytes = [...readFileSync(test)];
 
   // ---------- Statisch ----------
   g.abschnitt("Inhalt von dist-web");
@@ -243,29 +242,39 @@ export async function ausfuehren() {
     g.pruefe("Über den Server: Cache-Header für sw.js, Worker, Manifest; unbekannte Adresse → 404",
       (await kopf("/sw.js")) === "200 no-cache" && (await kopf("/" + worker)) === "200 public, max-age=31536000, immutable" &&
         (await kopf("/manifest.webmanifest")) === "200 public, max-age=604800" && (await kopf("/gibt-es-nicht")).startsWith("404"));
-    const untertitel = await p.textContent(".untertitel");
+    const untertitel = await p.textContent(".dk-unterzeile");
     g.pruefe("Untertitel neutral", /Ihre Dateien verlassen diesen Rechner nicht/.test(untertitel) && interneBegriffeZaehlen(untertitel) === 0, untertitel);
-    g.pruefe("Reiter heißt „Downloads“", (await p.textContent("#tabDownloads")).trim().startsWith("Downloads"));
-    await p.click("#einrichtung > summary");
-    const einr = await p.textContent("#einrichtung");
-    g.pruefe("Einrichtung allgemein (Unterordner von Downloads, Browser-Speicherort, Favoriten frei)",
-      /Unterordner/.test(einr) && /Browser-Einstellungen/.test(einr) && /Favoriten/.test(einr));
-    await p.click("#einrichtung > summary");
-    const links = await p.$$eval(".fuss a", (l) => l.map((a) => `${a.textContent}=${a.getAttribute("href")}`));
+    {
+      // Nur noch ein Feld zum Öffnen (wie bei metadaten), kein Bereich „Dokumente aus Ordnern“ mehr (Auftrag 13)
+      const ab = await p.evaluate(() => {
+        const a = document.querySelector("#ablage"), r = a.getBoundingClientRect(), m = document.querySelector("main"), ms = getComputedStyle(m), cs = getComputedStyle(a);
+        return { titel: a.querySelector(".ablage__titel")?.textContent, knopf: a.querySelector("label.knopf.primaer")?.textContent.trim(), symbol: !!a.querySelector(".ablage__icon svg"),
+          rahmen: `${cs.borderTopStyle} ${cs.borderTopWidth}`, breite: Math.round(r.width), inhalt: Math.round(m.clientWidth - parseFloat(ms.paddingLeft) - parseFloat(ms.paddingRight)),
+          lokal: document.querySelector(".lokal")?.textContent.trim(), lokalSvg: !!document.querySelector(".lokal svg"),
+          alt: ["#dokumente", "#tabDownloads", "#einrichtung", "#bereichDownloads", "#bereichFavoriten", "#dokSuche", "#konflikt", "#ordnerOhneApi", ".oben"].filter((s) => document.querySelector(s)),
+          text: document.body.textContent };
+      });
+      g.pruefe("Ein Feld „PDF hierher ziehen oder auswählen“: gestrichelter Rahmen, Symbol, Knopf „PDF auswählen…“, darunter „Ihre Dateien verlassen den Rechner nicht.“, volle Inhaltsbreite",
+        ab.titel === "PDF hierher ziehen oder auswählen" && ab.knopf === "PDF auswählen…" && ab.symbol && ab.rahmen === "dashed 2px" && Math.abs(ab.breite - ab.inhalt) <= 1 &&
+          ab.lokal === "Ihre Dateien verlassen den Rechner nicht." && ab.lokalSvg, JSON.stringify({ ...ab, text: undefined }));
+      g.pruefe("Kein Bereich „Dokumente aus Ordnern“ mehr (Downloads, Favoriten, Suche, Ordner verbinden, Einrichtung, Überschreiben-Dialog)",
+        !ab.alt.length && !/Dokumente aus Ordnern|Favoriten|Ordner verbinden|Zugriff erneuern|Einrichtung/.test(ab.text), ab.alt.join());
+    }
+    const links = await p.$$eval(".dk-fuss a", (l) => l.map((a) => `${a.textContent}=${a.getAttribute("href")}`));
     const { APPS } = await import("../src/gemeinsam/kopf/apps.ts");
     const repo = APPS.find((a) => a.id === "pdf-zu-bild").quellcode;
     g.pruefe("Fußzeile: „Quellcode (MIT)“ (Repository aus apps.ts), Impressum und Datenschutz zeigen auf https://www.dusberger.com/…",
-      repo === "https://github.com/TDusberger/pdf-zu-bild" && links.join() === `Quellcode (MIT)=${repo},Impressum=${IMPRESSUM},Datenschutz=${DATENSCHUTZ}`, links.join());
+      repo === "https://github.com/TDusberger/pdf-zu-bild" && links.join() === `Impressum=${IMPRESSUM},Datenschutz=${DATENSCHUTZ},Quellcode (MIT)=${repo}`, links.join());
     {
-      // direkt nach „Lizenzen“, selber Tab, rel="noopener", Ziel ≥ 44 px, Kontrast
-      const q = await p.$eval(".fuss a.fuss__quellcode", (a) => ({ target: a.getAttribute("target"), rel: a.rel, nach: a.previousElementSibling?.id, h: a.getBoundingClientRect().height }));
-      g.pruefe("Fußzeile: „Quellcode (MIT)“ direkt nach „Lizenzen“, selber Tab, rel=\"noopener\", Ziel ≥ 44 px",
-        q.target === null && q.rel === "noopener" && q.nach === "lizenzen" && q.h >= 44, JSON.stringify(q));
+      // direkt vor „Lizenzen“, selber Tab, rel="noopener", Ziel ≥ 44 px, Kontrast
+      const q = await p.$eval(".dk-fuss a[href*='github.com']", (a) => ({ target: a.getAttribute("target"), rel: a.rel, vor: a.nextElementSibling?.id, h: a.getBoundingClientRect().height }));
+      g.pruefe("Fußzeile: „Quellcode (MIT)“ direkt vor „Lizenzen“, selber Tab, rel=\"noopener\", Ziel ≥ 44 px",
+        q.target === null && q.rel === "noopener" && q.vor === "lizenzen" && q.h >= 44, JSON.stringify(q));
       for (const schema of ["hell"]) {
         const k = await p.evaluate(() => {
           const rgb = (c) => c.match(/[\d.]+/g).slice(0, 3).map(Number);
           const lum = (c) => { const k = c.map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * k[0] + 0.7152 * k[1] + 0.0722 * k[2]; };
-          let e = document.querySelector(".fuss__quellcode"), hg = "rgba(0, 0, 0, 0)";
+          let e = document.querySelector(".dk-fuss a[href*='github.com']"), hg = "rgba(0, 0, 0, 0)";
           const fg = getComputedStyle(e).color;
           while (e && /rgba\(0, 0, 0, 0\)|transparent/.test(hg)) { hg = getComputedStyle(e).backgroundColor; e = e.parentElement; }
           const [a, b] = [lum(rgb(fg)), lum(rgb(hg))].sort((x, y) => y - x);
@@ -274,7 +283,7 @@ export async function ausfuehren() {
         g.pruefe(`„Quellcode (MIT)“ Kontrast ≥ 4,5:1 (${k.fg} auf ${k.hg}: ${k.k.toFixed(2)}:1)`, k.k >= 4.5);
       }
     }
-    g.pruefe("Fußzeile: Hinweis lokale Verarbeitung", /keine Übertragung, kein Tracking/.test(await p.textContent(".fuss")));
+    g.pruefe("Fußzeile: Hinweis lokale Verarbeitung", /keine Übertragung, kein Tracking/.test(await p.textContent(".dk-fuss")));
     await p.click("#lizenzen > summary");
     const liz = await p.textContent("#lizenzen");
     g.pruefe("Lizenzen aufklappbar: pdf.js, Apache-2.0 mit Lizenztext",
@@ -313,15 +322,16 @@ export async function ausfuehren() {
         manifestFarben.icons.some((i) => i.src === "icon-maskable-512.png" && i.purpose === "maskable") && manifestFarben.icons.some((i) => i.src === "icon-512.png" && !i.purpose), JSON.stringify(manifestFarben.icons));
     const kopfBox = await p.evaluate(() => ({ h1: document.querySelectorAll("h1").length, titel: document.querySelector("h1").textContent, leisteVorTitel: document.querySelector(".dk-kopf").compareDocumentPosition(document.querySelector("h1")) & Node.DOCUMENT_POSITION_FOLLOWING }));
     g.pruefe("Seitenkopf: genau eine h1 „PDF zu Bild“ unter der Kopfleiste, Einleitung darunter",
-      kopfBox.h1 === 1 && kopfBox.titel === "PDF zu Bild" && kopfBox.leisteVorTitel > 0 && await p.isVisible(".kopf .untertitel"), JSON.stringify(kopfBox));
+      kopfBox.h1 === 1 && kopfBox.titel === "PDF zu Bild" && kopfBox.leisteVorTitel > 0 && await p.isVisible(".dk-seitenkopf .dk-unterzeile"), JSON.stringify(kopfBox));
     g.pruefe("„Zum Inhalt springen“ zeigt auf <main id=\"haupt\">", (await p.getAttribute(".springen", "href")) === "#haupt" && (await p.$("main#haupt")) !== null);
-    g.pruefe("Fußzeile: Schloss-Symbol und „Verarbeitung lokal im Browser – keine Übertragung, kein Tracking.“",
-      (await p.textContent(".fuss__text")).trim() === "Verarbeitung lokal im Browser – keine Übertragung, kein Tracking." && (await p.$(".fuss__text svg.icon")) !== null);
-    const fussLinks = await p.$$eval(".fuss__nav a", (l) => l.map((a) => ({ t: a.target, r: a.rel })));
+    g.pruefe("Gemeinsame Fußzeile aus dem Kopf-Modul (genau eine, .dk-fuss): Schloss-Symbol und „Verarbeitung lokal im Browser – keine Übertragung, kein Tracking.“",
+      (await p.locator("footer").count()) === 1 && (await p.locator("footer.dk-fuss").count()) === 1 &&
+        (await p.textContent(".dk-fuss__hinweis")).trim() === "Verarbeitung lokal im Browser – keine Übertragung, kein Tracking." && (await p.$(".dk-fuss__hinweis svg")) !== null);
+    const fussLinks = await p.$$eval(".dk-fuss__nav a", (l) => l.map((a) => ({ t: a.target, r: a.rel })));
     g.pruefe("Fußzeile: Impressum/Datenschutz öffnen in neuem Tab (noopener), wie metadaten", fussLinks.length === 2 && fussLinks.every((a) => a.t === "_blank" && /noopener/.test(a.r)), JSON.stringify(fussLinks));
     // Ohne die Lizenzliste: Darin steht z. B. ein amtlicher Name mit „für Fragen der Klassifikation“
-    const fussText = await p.$eval(".fuss", (f) => { const k = f.cloneNode(true); k.querySelector(".lizenzliste").remove(); return k.textContent.replace(/\s+/g, " "); });
-    const copy = (await p.textContent(".fuss__copy")).trim();
+    const fussText = await p.$eval(".dk-fuss", (f) => { const k = f.cloneNode(true); k.querySelector(".lizenzliste").remove(); return k.textContent.replace(/\s+/g, " "); });
+    const copy = (await p.textContent(".dk-fuss__copy")).trim();
     g.pruefe("Fußzeile wie die Startseite: „© <Jahr> Thorsten Dusberger“ (Jahr des Builds), Impressum, Datenschutz, Lizenzen; kein „Fragen, Fehler …“-Satz",
       copy === `© ${new Date().getFullYear()} Thorsten Dusberger` && (await p.$("#lizenzen > summary")) !== null && !/Fragen|Fehler oder|kontakt@/.test(fussText), copy);
     g.pruefe("Lizenzen: auch Inter und Outfit (SIL OFL 1.1, Lizenztext); kein Source Serif 4 mehr",
@@ -332,16 +342,20 @@ export async function ausfuehren() {
       const titel = [...document.querySelectorAll("h1, .dk-marke__name")];
       return {
         titel: [...new Set(titel.map((e) => `${familie(e)} ${getComputedStyle(e).fontWeight}`))],
-        text: familie(document.body), knopf: familie(document.querySelector("#dokAktualisieren")),
+        text: familie(document.body), knopf: familie(document.querySelector("#alleWaehlen")),
         geladen: [...document.fonts].filter((f) => f.status === "loaded").map((f) => `${f.family.replaceAll('"', "")} ${f.weight}`),
       };
     });
     g.pruefe("Schriften wie die Startseite: Titel in Outfit 300, Marke der Kopfleiste in Outfit 500, Text und Bedienelemente in Inter, alle geladen",
       JSON.stringify([...schriften.titel].sort()) === JSON.stringify(["Outfit 300", "Outfit 500"]) && schriften.text === "Inter" && schriften.knopf === "Inter" &&
         schriften.geladen.includes("Outfit 300") && schriften.geladen.includes("Outfit 500") && !schriften.geladen.some((s) => /Source Serif/.test(s)) && schriften.geladen.some((s) => s.startsWith("Inter ")), JSON.stringify(schriften));
+    // Oben auf der Seite (vorher aufgeklappte Lizenzen haben gescrollt): Kopfleiste ohne eigene Fläche
+    await p.evaluate(() => window.scrollTo(0, 0));
+    await p.waitForFunction(() => !document.querySelector(".dk-kopf").classList.contains("dk-kopf--abgesetzt"), null, { timeout: 3000 }).catch(() => {});
+    await p.waitForTimeout(300); // Übergang der Hintergrundfarbe
     const farbe = await p.evaluate(() => {
       const bg = (s) => getComputedStyle(document.querySelector(s)).backgroundColor;
-      return { kopf: bg(".dk-kopf"), fuss: bg(".fuss"), seite: getComputedStyle(document.body).backgroundColor, knopf: bg("label.knopf.primaer"),
+      return { kopf: bg(".dk-kopf"), fuss: bg(".dk-fuss"), seite: getComputedStyle(document.body).backgroundColor, knopf: bg("label.knopf.primaer"),
         knopfText: getComputedStyle(document.querySelector("label.knopf.primaer")).color, schema: getComputedStyle(document.documentElement).colorScheme };
     });
     g.pruefe("Farben (nur hell): Kopfleiste ohne eigene Fläche, Fußzeile Schieferblau (#1F3A5F), Hauptschaltfläche Schieferblau mit weißer Schrift, Hintergrund #F2F3F2, color-scheme „light“",
@@ -349,18 +363,24 @@ export async function ausfuehren() {
         farbe.seite === "rgb(242, 243, 242)" && farbe.schema === "light", JSON.stringify(farbe));
     // Lizenzen zuklappen: der aufgeklappte, scrollbare Lizenztext wäre sonst selbst das nächste Tab-Ziel
     if (await p.$eval("#lizenzen", (d) => d.open)) await p.click("#lizenzen > summary");
-    await p.locator("#lizenzen > summary").focus();
+    await p.locator(".dk-fuss__nav a:last-child").focus();
     await p.keyboard.press("Tab");
     const fq = await p.evaluate(() => { const a = document.activeElement, s = getComputedStyle(a); return { text: a.textContent.trim(), stil: s.outlineStyle, farbe: s.outlineColor, breite: parseFloat(s.outlineWidth) }; });
-    g.pruefe("Fußzeile: nach „Lizenzen“ folgt per Tab „Quellcode (MIT)“ mit sichtbarem Fokusrahmen (≥ 2 px, weiß)", fq.text === "Quellcode (MIT)" && fq.stil === "solid" && fq.breite >= 2 && fq.farbe === "rgb(255, 255, 255)", JSON.stringify(fq));
+    g.pruefe("Fußzeile: nach „Datenschutz“ folgt per Tab „Quellcode (MIT)“ mit sichtbarem Fokusrahmen (≥ 2 px, weiß)", fq.text === "Quellcode (MIT)" && fq.stil === "solid" && fq.breite >= 2 && fq.farbe === "rgb(255, 255, 255)", JSON.stringify(fq));
     await p.keyboard.press("Tab");
     const fokus = await p.evaluate(() => { const a = document.activeElement, s = getComputedStyle(a); return { text: a.textContent.trim(), stil: s.outlineStyle, farbe: s.outlineColor, breite: parseFloat(s.outlineWidth) }; });
-    g.pruefe("Fokusrahmen (Tastatur) auf Schieferblau in Weiß, mindestens 2 px", fokus.text === "Impressum" && fokus.stil === "solid" && fokus.farbe === "rgb(255, 255, 255)" && fokus.breite >= 2, JSON.stringify(fokus));
+    g.pruefe("Fokusrahmen (Tastatur) auf Schieferblau in Weiß, mindestens 2 px (danach „Lizenzen“)", fokus.text === "Lizenzen" && fokus.stil === "solid" && fokus.farbe === "rgb(255, 255, 255)" && fokus.breite >= 2, JSON.stringify(fokus));
     g.pruefe("Hinweis „Prüfen Sie die Ergebnisse …“ vor dem Laden ausgeblendet", await p.isHidden("#pruefHinweis"));
 
     await p.setInputFiles("#dateiwahl", test);
     await p.waitForFunction(() => document.querySelectorAll(".vorschau canvas").length === 3, null, { timeout: 20000 }).catch(() => {});
     g.pruefe("PDF umgewandelt: 3 Vorschauen", (await p.$$(".vorschau canvas")).length === 3);
+    {
+      const k = await p.evaluate(() => ({ kompakt: document.querySelector("#ablage").classList.contains("ablage--kompakt"), hoehe: Math.round(document.querySelector("#ablage").getBoundingClientRect().height),
+        info: document.querySelector("#dateiinfo").textContent, lokal: getComputedStyle(document.querySelector(".lokal")).display }));
+      g.pruefe("Nach dem Öffnen: Feld wird zur flachen Leiste mit Dateiname (höchstens 80 px), Knopf bleibt", k.kompakt && k.hoehe <= 80 && k.info === "test.pdf – 3 Seiten" && k.lokal === "none" &&
+        await p.isVisible("#ablage label.knopf.primaer"), JSON.stringify(k));
+    }
     g.pruefe("Nach dem Laden: „Prüfen Sie die Ergebnisse, bevor Sie sie weitergeben.“ unter der Werkzeugleiste sichtbar",
       await p.isVisible("#pruefHinweis") && (await p.textContent("#pruefHinweis")) === "Prüfen Sie die Ergebnisse, bevor Sie sie weitergeben.");
     const [dl] = await Promise.all([p.waitForEvent("download"), p.locator(".kachel").nth(0).getByText("Als PNG speichern").click()]);
@@ -420,33 +440,30 @@ export async function ausfuehren() {
     g.pruefe("Keine Skriptfehler", csp.fehler.length === 0, csp.fehler.join(" | "));
     await ctx.close();
 
-    // ---------- Ordnerlisten mit Attrappe (OPFS) – prüft auch Formulare unter der CSP ----------
-    g.abschnitt("Ordnerlisten in Edge/Chrome (Attrappe mit OPFS)");
+    // ---------- Früherer Bereich „Dokumente aus Ordnern“: gespeicherte Freigaben werden einmalig gelöscht ----------
+    g.abschnitt("Aufräumen: früher gespeicherte Ordner-Freigaben (IndexedDB) und Merker werden einmalig gelöscht");
     const ctx3 = await browser.newContext();
     ctx3.on("request", (r) => { const u = r.url(); if (/^https?:/.test(u) && !u.startsWith(start)) fremd.push(u); });
     const p3 = await ctx3.newPage();
     const csp3 = await cspUeberwachen(ctx3, p3);
     await p3.goto(start);
-    await p3.evaluate(async (bytes) => {
-      const root = await navigator.storage.getDirectory();
-      const ordner = await root.getDirectoryHandle("PDF", { create: true });
-      const w = await (await ordner.getFileHandle("Beispiel.pdf", { create: true })).createWritable();
-      await w.write(new Uint8Array(bytes));
-      await w.close();
-      window.showDirectoryPicker = async () => ordner;
-    }, pdfBytes);
-    await p3.click("#bereichDownloads [data-rolle=verbinden]");
-    await p3.waitForSelector("#bereichDownloads .eintrag", { timeout: 10000 }).catch(() => {});
-    const dm = await p3.textContent("#dokMeldung");
-    g.pruefe("Ordner verbunden, Liste zeigt die PDF, Meldung „Downloads: …“",
-      (await p3.$$eval("#bereichDownloads .dname", (l) => l.map((e) => e.textContent))).join() === "Beispiel.pdf" && /^Downloads: Ordner/.test(dm.trim()), dm);
-    await p3.press("#bereichDownloads [data-rolle=bezFeld]", "Enter");
-    await p3.waitForTimeout(300);
-    g.pruefe("Bezeichnung per Enter bestätigt (Formular unter CSP form-action 'none')",
-      await p3.isHidden("#bereichDownloads [data-rolle=bezForm]") && /PDF/.test(await p3.textContent("#bereichDownloads [data-rolle=name]")));
-    await p3.click("#bereichDownloads .eintrag:first-child .eintrag-oeffnen");
-    await p3.waitForFunction(() => document.querySelectorAll(".vorschau canvas").length === 3, null, { timeout: 20000 }).catch(() => {});
-    g.pruefe("Klick auf Listeneintrag lädt die PDF", (await p3.$$(".vorschau canvas")).length === 3);
+    // Zustand wie bei jemandem, der den Ordner-Bereich früher benutzt hat
+    await p3.evaluate(() => new Promise((ok, fehler) => {
+      localStorage.removeItem("pdf-zu-bild.ordnerEntfernt");
+      localStorage.setItem("pdf-zu-bild.offen.dokumente", "1");
+      localStorage.setItem("pdf-zu-bild.einKlickBeideOrdner", "nein");
+      const req = indexedDB.open("pdf-zu-bild", 1);
+      req.onupgradeneeded = () => req.result.createObjectStore("ordner");
+      req.onsuccess = () => { const db = req.result; const t = db.transaction("ordner", "readwrite"); t.objectStore("ordner").put({ name: "PDF" }, "downloads"); t.oncomplete = () => { db.close(); ok(); }; };
+      req.onerror = () => fehler(req.error);
+    }));
+    const vorher = await p3.evaluate(async () => (await indexedDB.databases()).map((d) => d.name));
+    await p3.reload();
+    await p3.waitForFunction(async () => !(await indexedDB.databases()).some((d) => d.name === "pdf-zu-bild"), null, { timeout: 5000, polling: 100 }).catch(() => {});
+    const nachher = await p3.evaluate(async () => ({ dbs: (await indexedDB.databases()).map((d) => d.name), merker: localStorage.getItem("pdf-zu-bild.ordnerEntfernt"),
+      offen: localStorage.getItem("pdf-zu-bild.offen.dokumente"), einKlick: localStorage.getItem("pdf-zu-bild.einKlickBeideOrdner"), einstellungen: localStorage.getItem("pdf-zu-bild.offen.einstellungen") }));
+    g.pruefe("Beim Start: IndexedDB „pdf-zu-bild“ (Ordner-Freigaben) und die Merker des Ordner-Bereichs gelöscht, Aufräumen vermerkt",
+      vorher.includes("pdf-zu-bild") && !nachher.dbs.includes("pdf-zu-bild") && nachher.merker === "1" && nachher.offen === null && nachher.einKlick === null, JSON.stringify({ vorher, nachher }));
     // PDF mit JPEG-Foto (DCTDecode) – anderer Bild-Decoder in pdf.js, ebenfalls unter der CSP
     const foto = await fotoPdfErzeugen(browser);
     await p3.setInputFiles("#dateiwahl", foto);
@@ -498,7 +515,7 @@ export async function ausfuehren() {
     }
 
     // ---------- Firefox/Safari nachgestellt: ohne File System Access API und ohne ClipboardItem ----------
-    g.abschnitt("Ohne Ordner-API und ohne ClipboardItem (wie Firefox/Safari, in Edge nachgestellt)");
+    g.abschnitt("Ohne File System Access API und ohne ClipboardItem (wie Firefox/Safari, in Edge nachgestellt)");
     const ctx2 = await browser.newContext({ acceptDownloads: true });
     await ctx2.addInitScript(() => {
       delete window.showDirectoryPicker;
@@ -511,14 +528,7 @@ export async function ausfuehren() {
     const csp2 = await cspUeberwachen(ctx2, p2);
     await p2.setViewportSize({ width: 1366, height: 768 });
     await p2.goto(start);
-    const breiten = await p2.evaluate(() => ({
-      oben: document.querySelector(".oben").getBoundingClientRect().width,
-      ablage: document.querySelector("#ablage").getBoundingClientRect().width,
-    }));
-    g.pruefe("Bereich „Dokumente aus Ordnern“ ausgeblendet", await p2.isHidden("#dokumente"));
-    g.pruefe("Ablage nimmt die volle Breite ein", Math.abs(breiten.oben - breiten.ablage) < 1, JSON.stringify(breiten));
-    g.pruefe("Hinweis „Ordnerlisten nur in Edge/Chrome verfügbar“",
-      await p2.isVisible("#ordnerOhneApi") && (await p2.textContent("#ordnerOhneApi")) === "Ordnerlisten nur in Edge/Chrome verfügbar.");
+    g.pruefe("Ablage wie in Edge (kein Sonderfall ohne Ordner-API mehr)", await p2.isVisible("#ablage") && (await p2.$("#ordnerOhneApi")) === null);
     await p2.setInputFiles("#dateiwahl", test);
     await p2.waitForFunction(() => document.querySelectorAll(".vorschau canvas").length === 3, null, { timeout: 20000 }).catch(() => {});
     await p2.locator(".kachel").nth(0).getByText("In Zwischenablage kopieren").click();
@@ -540,16 +550,6 @@ export async function ausfuehren() {
     /** Früher gespeicherter Wert des entfallenen Schalters (auf about:blank wirft localStorage → abfangen). */
     const wahlSetzen = (c, wahl) => c.addInitScript((s) => { try { if (location.protocol.startsWith("http") && !sessionStorage.getItem("gesetzt")) { localStorage.setItem("farbschema", s); sessionStorage.setItem("gesetzt", "1"); } } catch { /* about:blank */ } }, wahl);
     {
-      const opfsOrdner = async (pg) => {
-        await pg.evaluate(async (bytes) => {
-          const root = await navigator.storage.getDirectory();
-          const ordner = await root.getDirectoryHandle("PDF", { create: true });
-          const w = await (await ordner.getFileHandle("Beispiel.pdf", { create: true })).createWritable();
-          await w.write(new Uint8Array(bytes));
-          await w.close();
-          window.showDirectoryPicker = async () => ordner;
-        }, pdfBytes);
-      };
       /** Geht die sichtbaren Zustände durch und sammelt Kontrastmängel (und optional helle Flächen). */
       const zustaendePruefen = async (system, gewaehlt = null) => {
         const c = await browser.newContext({ colorScheme: system, viewport: { width: 1280, height: 900 }, serviceWorkers: "block" });
@@ -572,22 +572,15 @@ export async function ausfuehren() {
         erg.farben = await pg.evaluate(alleFarben);
         erg.werte = await pg.evaluate(() => {
           const cs = (s) => getComputedStyle(document.querySelector(s));
-          return { seite: cs("body").backgroundColor, kasten: cs("#ablage").backgroundColor, text: cs("h1").color, text2: cs(".untertitel").color,
-            kopf: cs(".dk-kopf").backgroundColor, fuss: cs(".fuss").backgroundColor, knopf: cs("label.knopf.primaer").backgroundColor,
-            knopfText: cs("label.knopf.primaer").color, zweit: cs("#dokAktualisieren").borderTopColor, link: cs(".einrichtung > summary").color,
+          return { seite: cs("body").backgroundColor, kasten: cs("#ablage").backgroundColor, text: cs("h1").color, text2: cs(".dk-unterzeile").color,
+            kopf: cs(".dk-kopf").backgroundColor, fuss: cs(".dk-fuss").backgroundColor, knopf: cs("label.knopf.primaer").backgroundColor,
+            knopfText: cs("label.knopf.primaer").color, zweit: cs("#alleWaehlen").borderTopColor,
             schema: cs(":root").colorScheme, thema: document.querySelector('meta[name="theme-color"]').content };
         });
         await pg.click("#werkzeuge-knopf");
         await sammeln("Aufklappmenü offen");
         await pg.keyboard.press("Escape");
-        await opfsOrdner(pg);
-        await pg.click("#bereichDownloads [data-rolle=verbinden]");
-        await pg.waitForSelector("#bereichDownloads .eintrag", { timeout: 10000 }).catch(() => {});
-        await sammeln("Ordnerliste");
-        await pg.click("#einrichtung > summary");
-        await sammeln("Einrichtung offen");
-        await pg.click("#einrichtung > summary");
-        await pg.click("#bereichDownloads .eintrag:first-child .eintrag-oeffnen");
+        await pg.setInputFiles("#dateiwahl", test);
         await pg.waitForFunction(() => document.querySelectorAll(".vorschau canvas").length === 3, null, { timeout: 20000 }).catch(() => {});
         await pg.locator(".kachel input[type=checkbox]").first().check().catch(() => {});
         await pg.click("#einstellungen > summary");
@@ -598,9 +591,6 @@ export async function ausfuehren() {
           await pg.evaluate((a) => { const m = document.querySelector("#meldung"); m.className = `meldung ${a}`; m.textContent = `Testmeldung ${a}`; m.hidden = false; }, art);
           await sammeln(`Meldung ${art}`);
         }
-        await pg.evaluate(() => { document.querySelector("#konfliktText").textContent = "Datei gibt es schon. Überschreiben?"; document.querySelector("#konflikt").showModal(); });
-        await sammeln("Dialog");
-        await pg.evaluate(() => document.querySelector("#konflikt").close());
         await pg.setViewportSize({ width: 390, height: 844 });
         await sammeln("390 px");
         await pg.click("#menue-knopf");
@@ -613,7 +603,7 @@ export async function ausfuehren() {
       const hellSystem = await zustaendePruefen("light"), dunkelSystem = await zustaendePruefen("dark"), altDunkel = await zustaendePruefen("dark", "dunkel");
       const HELL_WERTE = { seite: HELL_HG, kasten: "rgb(255, 255, 255)", text: "rgb(31, 58, 95)", text2: "rgb(93, 101, 116)",
         kopf: "rgba(0, 0, 0, 0)", fuss: "rgb(31, 58, 95)", knopf: "rgb(31, 58, 95)", knopfText: "rgb(255, 255, 255)", zweit: "rgb(213, 222, 234)",
-        link: "rgb(31, 58, 95)", schema: "light", thema: "#f2f3f2" };
+        schema: "light", thema: "#f2f3f2" };
       g.pruefe("Bei hellem UND dunklem System hell: Seite #F2F3F2, Flächen weiß, Titel Schieferblau, Nebentext #5D6574, Kopfleiste ohne eigene Fläche, Fußleiste und Hauptschaltfläche Schieferblau (#1F3A5F) mit weißer Schrift, color-scheme „light“, theme-color #F2F3F2",
         JSON.stringify(hellSystem.werte) === JSON.stringify(HELL_WERTE) && JSON.stringify(dunkelSystem.werte) === JSON.stringify(HELL_WERTE),
         JSON.stringify([hellSystem.werte, dunkelSystem.werte]));
@@ -751,7 +741,7 @@ export async function ausfuehren() {
         messungen[breite] = await pg.evaluate(() => {
           const w = (s) => Math.round(document.querySelector(s).getBoundingClientRect().width);
           return { scroll: document.documentElement.scrollWidth - document.documentElement.clientWidth, main: w("main"), leiste: w(".dk-kopf__innen"),
-            fuss: w(".fuss__innen"), werkzeuge: w("#werkzeuge"), h1: parseFloat(getComputedStyle(document.querySelector("h1")).fontSize),
+            fuss: w(".dk-fuss__innen"), werkzeuge: w("#werkzeuge"), h1: parseFloat(getComputedStyle(document.querySelector("h1")).fontSize),
             spalten: getComputedStyle(document.querySelector(".seiten")).gridTemplateColumns.split(" ").length };
         });
       }
@@ -759,11 +749,11 @@ export async function ausfuehren() {
       g.pruefe("Kein waagrechtes Scrollen bei 375, 1280, 2560 und 3840 px (PDF geladen)", Object.values(messungen).every((m) => m.scroll <= 0),
         Object.entries(messungen).map(([b, m]) => `${b}: ${m.scroll}`).join(", "));
       const [m1, m2, m3] = [messungen[1280], messungen[2560], messungen[3840]];
-      g.pruefe("Rahmenbreite wächst: 1280 → volle Breite, 2560 → über 1400 px, 3840 → bis 2200 px; Kopf, Inhalt und Fuß gleich breit",
-        m1.main === 1280 && m2.main > 1400 && m3.main > m2.main && m3.main <= 2200 && [m1, m2, m3].every((m) => m.leiste === m.main && m.fuss === m.main),
+      g.pruefe("Gemeinsame Inhaltsbreite wie metadaten (--dk-breite): 1280 → 960 px, 2560 → mitwachsend, 3840 → höchstens 1600 px; Kopf, Inhalt und Fuß gleich breit",
+        m1.main === 960 && m2.main > 960 && m3.main > m2.main && m3.main <= 1600 && [m1, m2, m3].every((m) => m.leiste === m.main && m.fuss === m.main),
         JSON.stringify({ 1280: m1.main, 2560: m2.main, 3840: m3.main }));
-      g.pruefe("Mehr Kachelspalten auf breiten Bildschirmen, Werkzeugleiste höchstens 2200 px breit, Überschrift wächst leicht (≤ 3,5rem)",
-        m3.spalten > m1.spalten && m3.werkzeuge <= 2200 && m3.h1 > m1.h1 && m3.h1 <= 56, JSON.stringify({ spalten: [m1.spalten, m3.spalten], h1: [m1.h1, m3.h1], werkzeuge: m3.werkzeuge }));
+      g.pruefe("Mehr Kachelspalten auf breiten Bildschirmen, Werkzeugleiste höchstens 1600 px breit, Überschrift wächst leicht (≤ 56 px)",
+        m3.spalten > m1.spalten && m3.werkzeuge <= 1600 && m3.h1 > m1.h1 && m3.h1 <= 56, JSON.stringify({ spalten: [m1.spalten, m3.spalten], h1: [m1.h1, m3.h1], werkzeuge: m3.werkzeuge }));
     }
 
     // ---------- Anfragen ----------

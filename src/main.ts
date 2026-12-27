@@ -1,7 +1,6 @@
 import "./style.css";
 import { pdfOeffnen, seiteRendern, type GeoeffnetesPdf, type PDFDocumentProxy } from "./pdf";
 import { alsPngBlob } from "./bild";
-import { dokumenteStarten } from "./dokumente";
 import { plattformStarten } from "#plattform";
 import { T } from "./texte";
 
@@ -370,6 +369,7 @@ async function pdfLaden(datei: File): Promise<void> {
     return;
   }
 
+  ablage.classList.add("ablage--kompakt"); // flache Leiste, damit die Seiten oben bleiben
   pdfName = datei.name.replace(/\.pdf$/i, "").replace(/[\\/:*?"<>|]+/g, "_").trim() || "dokument";
   const anzahl = dokument.numPages;
   dateiinfo.textContent = `${datei.name} – ${anzahl} Seite${anzahl === 1 ? "" : "n"}`;
@@ -420,6 +420,10 @@ window.addEventListener("drop", (ev) => {
   ablage.classList.remove("ziehen");
   const f = ev.dataTransfer?.files?.[0];
   if (f) void pdfLaden(f);
+});
+// Klick irgendwo auf das Feld öffnet die Dateiauswahl (der Knopf ist ein <label> und öffnet sie selbst)
+ablage.addEventListener("click", (ev) => {
+  if (!(ev.target as Element).closest("label")) dateiwahl.click();
 });
 ablage.addEventListener("keydown", (ev) => {
   if (ev.key === "Enter" || ev.key === " ") {
@@ -508,16 +512,25 @@ kurzinfoAktualisieren();
 for (const feld of [dpiFeld, zielbreiteFeld, zuschneidenFeld, zusammenFeld]) feld.addEventListener("change", einstellungenMerken);
 zielbreiteFeld.addEventListener("input", einstellungenMerken);
 
-// Auf-/Zugeklappt-Zustand von „Dokumente aus Ordnern“ und „Einstellungen“ merken
-for (const id of ["dokumente", "einstellungen"]) {
+// Auf-/Zugeklappt-Zustand von „Einstellungen“ merken
+for (const id of ["einstellungen"]) {
   const d = $<HTMLDetailsElement>(id);
   const gemerkt = speicherLesen(SPEICHER_OFFEN + id);
   if (gemerkt !== null) d.open = gemerkt === "1";
   d.addEventListener("toggle", () => speicherSchreiben(SPEICHER_OFFEN + id, d.open ? "1" : "0"));
 }
 
-// ---------- Dokumentlisten (Downloads / Favoriten) ----------
-dokumenteStarten({ oeffnen: (datei) => pdfLaden(datei) });
+// ---------- Aufräumen: früherer Bereich „Dokumente aus Ordnern“ (bis Auftrag 13) ----------
+// Gespeicherte Ordner-Freigaben (IndexedDB „pdf-zu-bild“) und Merker dieses Bereichs einmalig löschen.
+const SPEICHER_AUFGERAEUMT = "pdf-zu-bild.ordnerEntfernt";
+if (speicherLesen(SPEICHER_AUFGERAEUMT) !== "1") {
+  try { indexedDB.deleteDatabase("pdf-zu-bild"); } catch { /* ohne IndexedDB nichts zu löschen */ }
+  try {
+    localStorage.removeItem(SPEICHER_OFFEN + "dokumente");
+    localStorage.removeItem("pdf-zu-bild.einKlickBeideOrdner");
+  } catch { /* localStorage gesperrt */ }
+  speicherSchreiben(SPEICHER_AUFGERAEUMT, "1");
+}
 
 // ---------- Lizenzen der Wortlisten (erst beim Aufklappen) ----------
 $("lizenzen").addEventListener("toggle", () => void import("./lizenzen"), { once: true });

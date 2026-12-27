@@ -91,7 +91,7 @@ export async function ausfuehren() {
       const m = await p.evaluate(() => {
         const menue = document.getElementById("werkzeuge-menue"), cs = getComputedStyle(menue);
         // Die Seitenüberschrift liegt unter dem Menü: oben liegt an ihrer Stelle das Menü selbst
-        const h1 = document.querySelector(".kopf h1").getBoundingClientRect();
+        const h1 = document.querySelector("main h1").getBoundingClientRect();
         const oben = document.elementFromPoint(h1.left + 40, h1.top + h1.height / 2);
         return { hg: cs.backgroundColor, filter: cs.backdropFilter, deckkraft: cs.opacity, ueberH1: !!oben?.closest("#werkzeuge-menue") };
       });
@@ -127,7 +127,9 @@ export async function ausfuehren() {
           g.pruefe(`${fall} ${w}×${h}: Unterkante der Fußzeile ${Math.round(m.fussUnten)} = ${m.inhaltKurz ? "Fensterhöhe" : "Seitenende"} ${soll}` +
             (m.inhaltKurz ? `, Leerraum zwischen Inhalt (${m.inhaltEnde}) und Fußzeile (${Math.round(m.fussOben)})` : ""),
           Math.abs(m.fussUnten - soll) <= 1 && (m.inhaltKurz ? Math.abs(m.fussUnten - m.vh) <= 1 && m.inhaltEnde < m.fussOben - 24 : m.fussUnten > m.vh), JSON.stringify(m));
-          g.pruefe(`${fall} ${w}×${h}: Inhalt behält die volle Rahmenbreite (main ${m.breite} px)`, m.breite === Math.min(w, 1400), String(m.breite));
+          // gemeinsame Inhaltsbreite aus dem Kopf-Modul: clamp(960px, 62vw, 1600px), höchstens Fensterbreite
+          const sollBreite = Math.min(w, Math.min(1600, Math.max(960, Math.round(w * 0.62))));
+          g.pruefe(`${fall} ${w}×${h}: Inhalt behält die gemeinsame Inhaltsbreite (main ${m.breite} px = ${sollBreite} px)`, Math.abs(m.breite - sollBreite) <= 1, String(m.breite));
           if (fall === "ohne PDF" && w === 1920) await p.screenshot({ path: join(TMP, "a08-pdf-zu-bild-1920x950-ohne-pdf.png") });
         }
       }
@@ -151,7 +153,7 @@ export async function ausfuehren() {
           const main = document.querySelector("main");
           const inhaltEnde = Math.max(...[...main.children].filter((e) => e.getClientRects().length).map((e) => e.getBoundingClientRect().bottom));
           return { schema: "hell", vh: innerHeight, seite: document.documentElement.scrollHeight,
-            inhaltEnde, html: r("html"), body: r("body"), leiste: r(".dk-kopf"), main: r("main"), fuss: r(".fuss") };
+            inhaltEnde, html: r("html"), body: r("body"), leiste: r(".dk-kopf"), main: r("main"), fuss: r(".dk-fuss") };
         });
         // Freier Platz über der Fußzeile belegt, dass der Inhalt wirklich kurz ist (nicht zufällig passend)
         g.pruefe(`${schema} ${w}×${h} ohne PDF: Fußzeile bündig mit dem Fensterrand (Abstand ${(m.vh - m.fuss.unten).toFixed(1)} px, höchstens 1), kein Scrollen`,
@@ -283,14 +285,17 @@ export async function ausfuehren() {
         const kSymbol = kontrast(k.fg, k.hg), kFlaeche = kontrast(k.hg, k.seite);
         g.pruefe(`${wo}: Knopf „${k.name}“: Symbol ${kSymbol.toFixed(2)}:1, Fläche zur Seite ${kFlaeche.toFixed(2)}:1 (je ≥ 3:1)`,
           kSymbol >= 3 && kFlaeche >= 3 && k.name === "Nach oben", JSON.stringify(k));
-        // Modaler Dialog („Datei überschreiben?“) liegt über dem Knopf
+        // Modaler Dialog (wie die Rückfrage beim Schwärzen, Klasse „dialog“) liegt über dem Knopf
         const dialog = await p.evaluate(() => {
-          const d = document.getElementById("konflikt");
-          document.getElementById("konfliktText").textContent = "Datei gibt es schon. Überschreiben?";
+          const d = document.createElement("dialog");
+          d.className = "dialog";
+          d.textContent = "Wirklich ohne Schwärzen speichern?";
+          document.body.append(d);
           d.showModal();
           const r = document.getElementById("nach-oben").getBoundingClientRect();
           const oben = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
           d.close();
+          d.remove();
           return { knopfOben: !!oben?.closest("#nach-oben"), element: oben?.id || oben?.tagName };
         });
         g.pruefe(`${wo}: offener Dialog verdeckt den Knopf (Knopf liegt nicht über Dialogen)`, !dialog.knopfOben, JSON.stringify(dialog));

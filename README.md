@@ -7,11 +7,7 @@ Werkzeug für **https://pdf.dusberger.com/**, das PDF-Seiten in PNG-Bilder umwan
 ## Bedienung
 
 1. https://pdf.dusberger.com/ öffnen (oder die installierte App).
-2. PDF öffnen – auf einem dieser Wege:
-   - oben unter **Dokumente aus Ordnern** in der Liste **Downloads** oder **Favoriten** auf den Dateinamen klicken (nur Edge/Chrome, einmalige Einrichtung siehe unten), oder
-   - PDF in das Feld ziehen bzw. **PDF auswählen…** klicken.
-
-   Alle Seiten erscheinen als Vorschau.
+2. PDF in das Feld **„PDF hierher ziehen oder auswählen“** ziehen oder **PDF auswählen…** klicken. Alle Seiten erscheinen als Vorschau; das Feld schrumpft danach auf eine schmale Zeile mit Dateiname und Seitenzahl (zum Öffnen einer anderen PDF einfach erneut ziehen oder klicken).
 3. Pro Seite:
    - **In Zwischenablage kopieren** → anschließend im Zielprogramm mit `Strg+V` einfügen.
    - **Als PNG speichern** → Datei `<pdfname>_S01.png` im Download-Ordner.
@@ -32,29 +28,9 @@ Werkzeug für **https://pdf.dusberger.com/**, das PDF-Seiten in PNG-Bilder umwan
 
 Die Suche läuft im Browser ([personendaten-erkennung](https://github.com/TDusberger/personendaten-erkennung), Version 1.2.0). Beim ersten Gebrauch lädt sie rund 0,8 MB Wortlisten vom selben Server, danach geht sie auch offline. Klappt das Laden nicht, nach Prüfen der Verbindung **Erneut suchen** wählen; die Seite muss dafür nicht neu geladen werden. Familienstand und Staatsangehörigkeit werden als „Persönliches Merkmal“ vorgeschlagen, wenn sie als Feld dastehen (Lebenslauf, Personalbogen), nicht in Anamnese oder Fließtext.
 
-### Dokumentlisten (Edge und Chrome)
+### Früherer Bereich „Dokumente aus Ordnern“
 
-- **Downloads**: PDFs aus dem verbundenen Download-Unterordner, neueste zuerst (die neueste ist markiert). Standardmäßig nur die letzten 14 Tage, mit „alle anzeigen“ alle. Die Liste aktualisiert sich alle 5 Sekunden und beim Zurückkehren ins Tool von selbst.
-- **Favoriten**: PDFs aus einem frei gewählten Ordner, alphabetisch, nach Unterordnern gruppiert (bis 3 Ebenen tief).
-- Das **Suchfeld** filtert beide Listen nach Dateinamen.
-- **In Favoriten ablegen** kopiert eine Datei aus den Downloads in die Hauptebene des Favoriten-Ordners. Gibt es dort schon eine Datei mit gleichem Namen, fragt das Tool nach (Überschreiben / Abbrechen). Das Original bleibt im Download-Ordner.
-- Fragt der Browser beim nächsten Besuch erneut nach dem Zugriff, auf **Zugriff erneuern** klicken.
-- **Bezeichnung:** Der Browser zeigt aus Datenschutzgründen nur den Ordnernamen, nicht den Pfad. Nach dem Verbinden lässt sich deshalb eine eigene Bezeichnung eingeben (vorbelegt mit dem Ordnernamen, mit Enter oder **OK** bestätigen). Weicht sie vom Ordnernamen ab, steht der echte Name klein in Klammern dahinter, z. B. „Meine Vorlagen (PDF)“. Der Stift **✎** ändert nur die Bezeichnung, nicht den Ordner auf der Festplatte.
-
-Die Ordner werden nur gelesen (beim „In Favoriten ablegen“ wird in den Favoriten-Ordner geschrieben); es wird nichts hochgeladen.
-
-## Einrichtung der Ordnerlisten
-
-Einmalig, dauert etwa 2 Minuten (dieselbe Kurzanleitung steht im Tool hinter dem Link **Einrichtung**):
-
-1. Im Download-Ordner einen **Unterordner** anlegen, z. B. **Downloads\PDF**.
-2. In den Browser-Einstellungen unter **Downloads → Speicherort** diesen Unterordner wählen. Heruntergeladene PDFs landen dann automatisch dort.
-3. Im Tool unter **Downloads** auf **Ordner verbinden** klicken und den Unterordner wählen.
-4. **Favoriten (optional):** einen eigenen Ordner für häufig gebrauchte Dokumente anlegen, z. B. **Dokumente\Vorlagen** oder einen Ordner auf einem Netzlaufwerk, und unter **Favoriten** → **Ordner verbinden** wählen.
-
-> **Immer einen Unterordner wählen:** Die Ordner **Downloads**, **Dokumente** und **Desktop** selbst lässt der Browser nicht zu („Dieser Ordner kann nicht geöffnet werden …“).
-
-> **Freigabe:** Der Browser fragt bei einem neuen Besuch ggf. erneut nach dem Zugriff – dann auf **Zugriff erneuern** klicken und **Zulassen** bestätigen. Ordner und Bezeichnungen bleiben gespeichert.
+Bis Auftrag 13 gab es oben einen Bereich mit Ordnerlisten (Downloads, Favoriten, Suche, Ordner verbinden). Er ist entfallen; es gibt nur noch das eine Feld zum Öffnen. Früher gespeicherte Ordner-Freigaben (IndexedDB „pdf-zu-bild“) und die zugehörigen Merker im localStorage löscht das Werkzeug beim ersten Start einmalig.
 
 ### Einstellungen
 
@@ -85,7 +61,7 @@ Technik: Vite, TypeScript (ohne Framework), [pdf.js](https://mozilla.github.io/p
 |---|---|
 | `index.html` | Seitengerüst mit Platzhaltern `{{name}}` |
 | `src/texte.ts` | **alle** Texte: Platzhalter in `index.html` (`HTML`) und Laufzeittexte (`T`) |
-| `src/main.ts`, `src/pdf.ts`, `src/bild.ts`, `src/dokumente.ts`, `src/ordner.ts` | Programm: Seiten rendern, Bilder erzeugen, Ordnerlisten |
+| `src/main.ts`, `src/pdf.ts`, `src/bild.ts` | Programm: Seiten rendern, Bilder erzeugen |
 | `src/zuschnitt.ts` | Ränder abschneiden, Seiten zusammenfügen (nachgeladen) |
 | `src/schwaerzen/` | Schwärzen, nachgeladen mit der ersten PDF: `text.ts` (Seitentext und Zuordnung zu Rechtecken), `vorschlaege.ts`, `modell.ts`, `editor.ts`, `index.ts` (Übersicht, Einbrennen), eigene Texte in `texte.ts` |
 | `src/lizenzen.ts` | Quellen und Lizenzen der Wortlisten in der Fußzeile, geladen beim Aufklappen |
@@ -107,19 +83,19 @@ npm test        # baut zuerst (pretest), dann alle automatisierten Tests
 
 Voraussetzung: Microsoft Edge ist installiert. Die Tests nutzen Playwright (`playwright-core`, devDependency) mit dem installierten Edge (`channel: 'msedge'`). Es wird kein Browser heruntergeladen. Laufzeit etwa 1 Minute. Die drei Gruppen laufen nebeneinander in eigenen Prozessen, eine einzelne startet `node tests/alle.mjs schwaerzen` (oder `web`, `feinheiten`). Bei einem Fehlschlag endet `npm test` mit Exit-Code 1 und listet die fehlgeschlagenen Prüfungen.
 
-**Sicherheit:** Edge läuft immer **headless**, es öffnet sich kein Fenster. Alle nativen Datei- und Ordnerdialoge (`showDirectoryPicker` usw.) sind durch Attrappen ersetzt, kein Test wartet auf Eingaben. Testdaten entstehen nur unter `tests/.tmp` (in `.gitignore`, wird bei jedem Lauf neu angelegt). Die Test-PDFs erzeugen die Tests selbst. Der headless-Edge nutzt eine eigene Zwischenablage, die Windows-Zwischenablage bleibt unberührt.
+**Sicherheit:** Edge läuft immer **headless**, es öffnet sich kein Fenster. Alle nativen Datei- und Ordnerdialoge (`showDirectoryPicker` für „Alle Seiten speichern“ usw.) sind durch Attrappen ersetzt, kein Test wartet auf Eingaben. Testdaten entstehen nur unter `tests/.tmp` (in `.gitignore`, wird bei jedem Lauf neu angelegt). Die Test-PDFs erzeugen die Tests selbst. Der headless-Edge nutzt eine eigene Zwischenablage, die Windows-Zwischenablage bleibt unberührt.
 
 | Testgruppe (Datei) | Läuft über | Deckt ab |
 |---|---|---|
-| Web-Variante (`tests/web.test.mjs`) | `http://127.0.0.1/` (lokaler Server `tests/vercel-server.mjs` liefert `dist-web` unter „/“ aus und wendet die Header aus `vercel.json` mit `@vercel/routing-utils` an, wie Vercel) | Laden, Umwandeln, Speichern, Kopieren unter **aktiver CSP** (Verstöße → Fehlschlag), PDF mit JPEG-Foto, neutrale Texte (keine Begriffe der Sperrliste in `dist-web` und in den Quelltexten), Fußzeile/Lizenzen, Service Worker registriert, Offline-Laden und -Umwandeln, Update erst beim nächsten Öffnen, Ordnerlisten mit Attrappe, Firefox/Safari nachgestellt (ohne Ordner-API, ohne `ClipboardItem`), Service Worker mit Scope „/“, Fußzeilen-Links auf https://www.dusberger.com/…, nur Anfragen nach eigenen Dateien, `vercel.json` (Build-Einstellungen, Header, Cache-Regeln, keine `.htaccess`), nur helles Erscheinungsbild, Kopfleiste |
+| Web-Variante (`tests/web.test.mjs`) | `http://127.0.0.1/` (lokaler Server `tests/vercel-server.mjs` liefert `dist-web` unter „/“ aus und wendet die Header aus `vercel.json` mit `@vercel/routing-utils` an, wie Vercel) | Laden, Umwandeln, Speichern, Kopieren unter **aktiver CSP** (Verstöße → Fehlschlag), PDF mit JPEG-Foto, neutrale Texte (keine Begriffe der Sperrliste in `dist-web` und in den Quelltexten), Fußzeile/Lizenzen, Service Worker registriert, Offline-Laden und -Umwandeln, Update erst beim nächsten Öffnen, ein Feld zum Öffnen (kein Ordner-Bereich mehr, Aufräumen alter Ordner-Freigaben), Firefox/Safari nachgestellt (ohne Ordner-API, ohne `ClipboardItem`), Service Worker mit Scope „/“, Fußzeilen-Links auf https://www.dusberger.com/…, nur Anfragen nach eigenen Dateien, `vercel.json` (Build-Einstellungen, Header, Cache-Regeln, keine `.htaccess`), nur helles Erscheinungsbild, Kopfleiste |
 | Auftrag 08 (`tests/feinheiten.test.mjs`) | `http://127.0.0.1/` (wie Web-Variante) | Aufklappmenü deckend (Alpha = 1, liegt über der Überschrift), Fußzeile am unteren Fensterrand bei kurzem Inhalt (ohne PDF, 1920×950; bündig auf 1 px bei 375×1600, 1280×900 und 1920×1080) und am Seitenende bei langem (frisch erzeugte Test-PDF mit 24 Seiten; 1920×950 und 390×844), Name „Dusberger“ bei 320–430 px ohne Abschneiden, geplante Werkzeuge grau mit Etikett „In Arbeit“, mitlaufende Kopfleiste (aus-/einblenden, helles Glas mit Trennlinie, offenes Menü, Fokus, kein Layout-Sprung, nichts liegt darüber), Knopf „Nach oben“ (Schwellwert, Fokus auf dem Logo-Link, Kontrast, unter Dialogen, verdeckt am Seitenende nichts), reduced motion, ohne JavaScript; Bilder `tests/.tmp/a08-*.png` |
 | Schwärzen (`tests/schwaerzen.test.mjs`) | `http://127.0.0.1/` (wie Web-Variante) | Vorschläge in Test-PDFs mit erfundenen Angaben gegen Textkoordinaten und PNG-Pixel (100 und 200 dpi, mit und ohne abgeschnittene Ränder, gedrehte Seiten, veränderte Zeichen- und Wortabstände), Schwärzen mit Maus, Finger und Tastatur, alle Kopier- und Speicherwege, Zurücknehmen und Annehmen, Bedienung bei 375 und 1280 px, Nachladen, Offline, Update, Lizenzen, schneller Dateiwechsel; Bilder `tests/.tmp/sw-*.png` |
 
-**Nur manuell prüfbar** sind echte Ordner im Windows-Dialog: welche Ordner der Browser sperrt, der Berechtigungszustand bei einem neuen Besuch, ob ein Klick beide Ordner freigibt, die Schreibrecht-Abfrage beim Ablegen, Netzlaufwerke sowie Einfügen aus der echten Zwischenablage.
+**Nur manuell prüfbar** sind der echte Windows-Ordnerdialog bei „Alle Seiten speichern“ und Einfügen aus der echten Zwischenablage.
 
 ## Web-Fassung: Kopfleiste, Bauen, Veröffentlichen
 
-**Kopfleiste:** Die Kopfleiste (Logo, „Dusberger · Tools“, „Werkzeuge ▾“, Quellcode, Über mich, Kontakt, Handy-Menü) kommt aus `src/gemeinsam/kopf/` – einer Kopie aus `../dusberger-com` (dort pflegen, mit `npm run kopf-verteilen` verteilen; hier nie von Hand ändern, `npm test` prüft die Prüfsumme). `vite.config.ts` setzt `kopfHtml({ sprache: "de", aktuell: "pdf-zu-bild" })` beim Build für `{{kopfleiste}}` ein, `src/web.css` bindet `kopf.css` ein, `src/plattform-web.ts` ruft `kopfStarten()` auf. Seit Auftrag 09 der Startseite gibt es nur noch das helle Erscheinungsbild (kein Schalter, kein `farbschema.js`); ein früher gespeicherter Wert „farbschema“ im localStorage wird beim Start gelöscht. Die Kopfleiste läuft beim Scrollen mit (beim Herunterscrollen ausgeblendet, beim Hochscrollen sofort wieder da); nach mehr als einer Fensterhöhe erscheint unten rechts der Knopf „Nach oben“ – beides aus dem Modul, ohne JavaScript bleibt die Kopfleiste normal oben. `src/web.css` macht `body` zur Flex-Spalte über mindestens die Fensterhöhe (`100vh`/`100svh`, `main` füllt den Rest), damit die Fußzeile auch ohne geladene PDF am unteren Fensterrand steht; an `html`/`body` gibt es kein `overflow` (sonst wirkt `position: sticky` nicht), und das Feld „Einrichtung“ liegt mit `z-index: 12` unter der Kopfleiste (15).
+**Kopfleiste:** Die Kopfleiste (Logo, „Dusberger · Tools“, „Werkzeuge ▾“, Quellcode, Über mich, Kontakt, Handy-Menü) kommt aus `src/gemeinsam/kopf/` – einer Kopie aus `../dusberger-com` (dort pflegen, mit `npm run kopf-verteilen` verteilen; hier nie von Hand ändern, `npm test` prüft die Prüfsumme). `vite.config.ts` setzt `kopfHtml({ sprache: "de", aktuell: "pdf-zu-bild" })` beim Build für `{{kopfleiste}}` ein, `src/web.css` bindet `kopf.css` ein, `src/plattform-web.ts` ruft `kopfStarten()` auf. Seit Auftrag 09 der Startseite gibt es nur noch das helle Erscheinungsbild (kein Schalter, kein `farbschema.js`); ein früher gespeicherter Wert „farbschema“ im localStorage wird beim Start gelöscht. Die Kopfleiste läuft beim Scrollen mit (beim Herunterscrollen ausgeblendet, beim Hochscrollen sofort wieder da); nach mehr als einer Fensterhöhe erscheint unten rechts der Knopf „Nach oben“ – beides aus dem Modul, ohne JavaScript bleibt die Kopfleiste normal oben. Seit Auftrag 13 kommen auch Fußzeile und Seitenrahmen aus dem Modul: `vite.config.ts` setzt `fussHtml({ aktuell: "pdf-zu-bild", lizenzen })` für `{{fuss}}` ein; `body.dk-seite` ist eine Flex-Spalte über mindestens die Fensterhöhe, `main.dk-inhalt.dk-haupt` füllt den Rest, damit die Fußzeile bei kurzem Inhalt am unteren Fensterrand steht. Breite (`--dk-breite`), Seitenränder, Seitentitel und Unterzeile sind in allen Werkzeugen gleich. An `html`/`body` gibt es kein `overflow` (sonst wirkt `position: sticky` nicht).
 
 ### Bauen
 
@@ -178,7 +154,7 @@ Die Fußzeile verlinkt auf **https://www.dusberger.com/impressum/** und **https:
 - **Datenschutz:** Hosting bei Vercel, nämlich Server-Logs mit IP-Adresse, Zeitpunkt und abgerufener Datei, mit Speicherdauer laut Vercel. Außerdem gehört hinein:
   - **Keine Übertragung** der PDFs: Die Verarbeitung läuft ausschließlich im Browser.
   - **Keine Cookies, kein Tracking**, keine Inhalte Dritter.
-  - **Lokale Speicherung im Browser:** Einstellungen und Klappzustand in `localStorage`; bei Nutzung der Ordnerlisten die Ordner-Freigaben und selbst vergebenen Bezeichnungen in IndexedDB; der Service-Worker-Cache mit den Programmdateien. Alles bleibt auf dem Gerät und kann über die Browser-Einstellungen gelöscht werden.
+  - **Lokale Speicherung im Browser:** Einstellungen und Klappzustand in `localStorage`; der Service-Worker-Cache mit den Programmdateien. Alles bleibt auf dem Gerät und kann über die Browser-Einstellungen gelöscht werden.
 
 ### Als App installieren (Nutzer)
 
@@ -190,7 +166,7 @@ Nach dem ersten Besuch funktioniert das Tool auch **offline**. Updates werden im
 
 ### Browser
 
-Umwandeln, Speichern und Kopieren funktionieren in allen aktuellen Browsern. Die **Ordnerlisten** (Downloads/Favoriten) brauchen die File System Access API und gibt es daher nur in **Edge und Chrome**. In Firefox und Safari ist der Bereich ausgeblendet, mit dem Hinweis „Ordnerlisten nur in Edge/Chrome verfügbar“. Kann ein Browser keine Bilder in die Zwischenablage kopieren, verweist das Tool auf „Als PNG speichern“.
+Umwandeln, Speichern und Kopieren funktionieren in allen aktuellen Browsern. „Alle Seiten speichern“ fragt in Edge und Chrome nach einem Zielordner, in Firefox und Safari landen die Dateien einzeln im Download-Ordner. Kann ein Browser keine Bilder in die Zwischenablage kopieren, verweist das Tool auf „Als PNG speichern“.
 
 ## pdf.js-Version (wichtig)
 
