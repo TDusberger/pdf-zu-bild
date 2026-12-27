@@ -50,7 +50,6 @@ function texteEinsetzen(): Plugin {
     lizenztext: htmlMaskieren(readFileSync(join(pdfjs, "LICENSE"), "utf8").trim()),
     // Schriften (src/fonts, aus ../dusberger-com übernommen)
     lizenzInter: htmlMaskieren(readFileSync(resolve(WURZEL, "src/fonts/OFL-Inter.txt"), "utf8").trim()),
-    lizenzSourceSerif: htmlMaskieren(readFileSync(resolve(WURZEL, "src/fonts/OFL-Source-Serif-4.txt"), "utf8").trim()),
     lizenzOutfit: htmlMaskieren(readFileSync(resolve(WURZEL, "src/fonts/OFL-Outfit.txt"), "utf8").trim()),
     // Kopfleiste wie www.dusberger.com (Logo, „Werkzeuge ▾“, Quellcode, Über mich, Kontakt, Handy-Menü)
     kopfleiste: kopfHtml({ sprache: "de", aktuell: "pdf-zu-bild" }),

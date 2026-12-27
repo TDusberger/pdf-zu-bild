@@ -10,7 +10,7 @@
 //  4) Pflichtdateien: index.html, sw.js (mit vollständiger Dateiliste), Manifest, Icons;
 //     KEINE .htaccess (Hosting auf Vercel, die Header stehen in vercel.json)
 //  5) kein eval / new Function im ausgelieferten Code (CSP ohne 'unsafe-eval')
-//  6) Schriften: Inter, Source Serif 4 und Outfit 500 (Marke der Kopfleiste) selbst ausgeliefert,
+//  6) Schriften: Inter und Outfit (300/500, Überschriften und Marke) selbst ausgeliefert, kein Source Serif 4;
 //     Lizenzen eingesetzt; nur helles Erscheinungsbild (Auftrag 09): kein data-farbschema, kein
 //     prefers-color-scheme, kein color-scheme dark, kein farbschema.js; theme-color #f2f3f2; Favicon „Schlüsselloch“
 //  7) gemeinsame Kopfleiste: Kopie src/gemeinsam/kopf unverändert (Prüfsumme), Kopfleiste eingesetzt
@@ -115,12 +115,14 @@ for (const d of dateien.filter((d) => /\.js$/.test(d))) {
 }
 
 // ---- 6) Schriften und Farben ----
-for (const s of ["inter-latin-400-normal", "inter-latin-500-normal", "inter-latin-600-normal", "source-serif-4-latin-400-normal", "source-serif-4-latin-600-normal", "outfit-latin-500-normal"]) {
+for (const s of ["inter-latin-400-normal", "inter-latin-500-normal", "inter-latin-600-normal", "outfit-latin-300-normal", "outfit-latin-500-normal"]) {
   if (!dateien.some((d) => d.startsWith(`assets/${s}-`) && d.endsWith(".woff2"))) fehler(`Schrift fehlt in dist-web/assets: ${s}.woff2`);
 }
 const webHtml = text("index.html");
-for (const name of ["pdf.js", "Inter", "Source Serif 4", "Outfit"]) if (!webHtml.includes(`<b>${name}</b>`)) fehler(`index.html: Lizenz für ${name} fehlt`);
-if ((webHtml.match(/SIL OPEN FONT LICENSE Version 1\.1/g) ?? []).length !== 3) fehler("index.html: OFL-Lizenztexte für Inter, Source Serif 4 und Outfit fehlen");
+for (const name of ["pdf.js", "Inter", "Outfit"]) if (!webHtml.includes(`<b>${name}</b>`)) fehler(`index.html: Lizenz für ${name} fehlt`);
+if ((webHtml.match(/SIL OPEN FONT LICENSE Version 1\.1/g) ?? []).length !== 2) fehler("index.html: genau zwei OFL-Lizenztexte (Inter und Outfit) erwartet");
+if (/Source Serif/.test(webHtml) || dateien.some((d) => /source-serif/i.test(d))) fehler("Source Serif 4 gibt es nicht mehr (Auftrag 10: Überschriften in Outfit)");
+if (/#0f3b3d|#9a5414|#e8b98a/i.test(dateien.filter((d) => /\.css$/.test(d)).map(text).join("\n"))) fehler("CSS: Reste von Petrol/Kupfer (Auftrag 10: Palette der Startseite)");
 if (/\{\{\w+\}\}/.test(webHtml)) fehler("index.html: offener Platzhalter");
 if (!/<meta name="color-scheme" content="light"/.test(webHtml)) fehler("index.html: color-scheme „light“ fehlt");
 if ((webHtml.match(/<meta name="theme-color"/g) ?? []).length !== 1 || !/<meta name="theme-color" content="#f2f3f2"/.test(webHtml)) fehler("index.html: genau ein theme-color mit #f2f3f2 erwartet");

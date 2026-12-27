@@ -213,7 +213,7 @@ export async function ausfuehren() {
   g.pruefe("Cache: /, /index.html, /sw.js no-cache; kein /farbschema.js mehr", ["/", "/index.html", "/sw.js"].every((p) => cache(p) === "no-cache") && !pfade.includes("/farbschema.js") && !JSON.stringify(VERCEL_JSON).includes("farbschema"));
   const code = assets.filter((p) => /\.(js|css)$/.test(p)), schriftdateien = assets.filter((p) => /\.woff2$/.test(p));
   g.pruefe(`Cache: gehashte assets (${code.length} Code, ${schriftdateien.length} Schriften) 1 Jahr immutable`,
-    code.length > 3 && schriftdateien.length === 6 && assets.length === code.length + 6 &&
+    code.length > 3 && schriftdateien.length === 5 && assets.length === code.length + 5 &&
       assets.every((p) => /-[\w-]{8,}\.(js|css|woff2)$/.test(p) && cache(p) === "public, max-age=31536000, immutable"), assets.join(", "));
   g.pruefe("Cache: Icons, Favicon und Manifest 1 Woche", [...ikonen, "/favicon.svg", "/favicon.ico"].every((p) => cache(p) === "public, max-age=604800"));
   const ohneCache = pfade.filter((p) => !cache(p));
@@ -280,7 +280,7 @@ export async function ausfuehren() {
     g.pruefe("Lizenzen aufklappbar: pdf.js, Apache-2.0 mit Lizenztext",
       await p.isVisible(".lizenztext") && /pdf\.js/.test(liz) && /Apache License\s+Version 2\.0, January 2004/.test(liz) && /END OF TERMS AND CONDITIONS/.test(liz));
 
-    g.abschnitt("Rahmen wie www.dusberger.com: gemeinsame Kopfleiste, Seitenkopf, Fußzeile, Schriften, Farben (Petrol & Kupfer)");
+    g.abschnitt("Rahmen wie www.dusberger.com: gemeinsame Kopfleiste, Seitenkopf, Fußzeile, Schriften, Farben (Schieferblau wie die Startseite)");
     const marke = await p.$eval(".dk-kopf .dk-marke", (a) => {
       const z = a.querySelector(".dk-marke__zeichen"), svg = z.querySelector("svg"), r = z.getBoundingClientRect();
       return { href: a.getAttribute("href"), text: z.textContent.trim(), name: a.querySelector(".dk-marke__name").textContent,
@@ -294,8 +294,10 @@ export async function ausfuehren() {
         marke.hg === "rgb(31, 58, 95)" && marke.w === 44 && marke.h === 44 && marke.radius === "12px" && marke.name === "Dusberger · Tools", JSON.stringify(marke));
     const favicon = await p.$$eval('link[rel="icon"]', (l) => l.map((x) => x.getAttribute("href")));
     const faviconSvg = readFileSync(join(WEB, "favicon.svg"), "utf8");
-    g.pruefe("Favicon „Schlüsselloch“: /favicon.svg und /favicon.ico, kein werkzeugeigenes Favicon mehr",
-      favicon.join() === "/favicon.ico,/favicon.svg" && faviconSvg.includes('d="M44.5 50 L40 70 H60 L55.5 50 Z"') &&
+    const iconSvg = readFileSync(join(WEB, "icon.svg"), "utf8"), manifestFarben = JSON.parse(readFileSync(join(WEB, "manifest.webmanifest"), "utf8"));
+    g.pruefe("Favicon und App-Icon (Manifest) wie www.dusberger.com: weißes Schlüsselloch auf Schieferblau, kein Petrol/Kupfer; Manifest-Farben im Seitengrund #F2F3F2",
+      favicon.join() === "/favicon.ico,/favicon.svg" && [faviconSvg, iconSvg].every((t) => t.includes('fill="#1f3a5f"') && t.includes('d="M6.5 11 L13.5 11 L15 22 L5 22 Z"') && !/#0f3b3d|#e8b98a|#c3d5d3/i.test(t)) &&
+        manifestFarben.theme_color === "#f2f3f2" && manifestFarben.background_color === "#f2f3f2" &&
         readFileSync(join(WEB, "favicon.ico")).readUInt32LE(0) === 0x00010000, favicon.join());
     const kopfBox = await p.evaluate(() => ({ h1: document.querySelectorAll("h1").length, titel: document.querySelector("h1").textContent, leisteVorTitel: document.querySelector(".dk-kopf").compareDocumentPosition(document.querySelector("h1")) & Node.DOCUMENT_POSITION_FOLLOWING }));
     g.pruefe("Seitenkopf: genau eine h1 „PDF zu Bild“ unter der Kopfleiste, Einleitung darunter",
@@ -310,8 +312,8 @@ export async function ausfuehren() {
     const copy = (await p.textContent(".fuss__copy")).trim();
     g.pruefe("Fußzeile wie die Startseite: „© <Jahr> Thorsten Dusberger“ (Jahr des Builds), Impressum, Datenschutz, Lizenzen; kein „Fragen, Fehler …“-Satz",
       copy === `© ${new Date().getFullYear()} Thorsten Dusberger` && (await p.$("#lizenzen > summary")) !== null && !/Fragen|Fehler oder|kontakt@/.test(fussText), copy);
-    g.pruefe("Lizenzen: auch Inter, Source Serif 4 und Outfit (SIL OFL 1.1, Lizenztext)",
-      /Inter/.test(liz) && /Source Serif 4/.test(liz) && /Outfit/.test(liz) && (liz.match(/SIL OPEN FONT LICENSE Version 1\.1/g) ?? []).length === 3);
+    g.pruefe("Lizenzen: auch Inter und Outfit (SIL OFL 1.1, Lizenztext); kein Source Serif 4 mehr",
+      /Inter/.test(liz) && !/Source Serif/.test(liz) && /Outfit/.test(liz) && (liz.match(/SIL OPEN FONT LICENSE Version 1\.1/g) ?? []).length === 2);
     const schriften = await p.evaluate(async () => {
       await document.fonts.ready;
       const familie = (e) => getComputedStyle(e).fontFamily.split(",")[0].replaceAll('"', "").trim();
@@ -322,26 +324,26 @@ export async function ausfuehren() {
         geladen: [...document.fonts].filter((f) => f.status === "loaded").map((f) => `${f.family.replaceAll('"', "")} ${f.weight}`),
       };
     });
-    g.pruefe("Schriften: Titel in Source Serif 4 (600), Marke der Kopfleiste in Outfit 500, Text und Bedienelemente in Inter, alle geladen",
-      JSON.stringify([...schriften.titel].sort()) === JSON.stringify(["Outfit 500", "Source Serif 4 600"]) && schriften.text === "Inter" && schriften.knopf === "Inter" &&
-        schriften.geladen.includes("Source Serif 4 600") && schriften.geladen.includes("Outfit 500") && schriften.geladen.some((s) => s.startsWith("Inter ")), JSON.stringify(schriften));
+    g.pruefe("Schriften wie die Startseite: Titel in Outfit 300, Marke der Kopfleiste in Outfit 500, Text und Bedienelemente in Inter, alle geladen",
+      JSON.stringify([...schriften.titel].sort()) === JSON.stringify(["Outfit 300", "Outfit 500"]) && schriften.text === "Inter" && schriften.knopf === "Inter" &&
+        schriften.geladen.includes("Outfit 300") && schriften.geladen.includes("Outfit 500") && !schriften.geladen.some((s) => /Source Serif/.test(s)) && schriften.geladen.some((s) => s.startsWith("Inter ")), JSON.stringify(schriften));
     const farbe = await p.evaluate(() => {
       const bg = (s) => getComputedStyle(document.querySelector(s)).backgroundColor;
       return { kopf: bg(".dk-kopf"), fuss: bg(".fuss"), seite: getComputedStyle(document.body).backgroundColor, knopf: bg("label.knopf.primaer"),
         knopfText: getComputedStyle(document.querySelector("label.knopf.primaer")).color, schema: getComputedStyle(document.documentElement).colorScheme };
     });
-    g.pruefe("Farben (nur hell): Kopfleiste ohne eigene Fläche, Fußzeile Petrol (#0F3B3D), Hauptschaltfläche Petrol mit weißer Schrift, Hintergrund #F4F6F5, color-scheme „light“",
-      farbe.kopf === "rgba(0, 0, 0, 0)" && farbe.fuss === "rgb(15, 59, 61)" && farbe.knopf === "rgb(15, 59, 61)" && farbe.knopfText === "rgb(255, 255, 255)" &&
-        farbe.seite === "rgb(244, 246, 245)" && farbe.schema === "light", JSON.stringify(farbe));
+    g.pruefe("Farben (nur hell): Kopfleiste ohne eigene Fläche, Fußzeile Schieferblau (#1F3A5F), Hauptschaltfläche Schieferblau mit weißer Schrift, Hintergrund #F2F3F2, color-scheme „light“",
+      farbe.kopf === "rgba(0, 0, 0, 0)" && farbe.fuss === "rgb(31, 58, 95)" && farbe.knopf === "rgb(31, 58, 95)" && farbe.knopfText === "rgb(255, 255, 255)" &&
+        farbe.seite === "rgb(242, 243, 242)" && farbe.schema === "light", JSON.stringify(farbe));
     // Lizenzen zuklappen: der aufgeklappte, scrollbare Lizenztext wäre sonst selbst das nächste Tab-Ziel
     if (await p.$eval("#lizenzen", (d) => d.open)) await p.click("#lizenzen > summary");
     await p.locator("#lizenzen > summary").focus();
     await p.keyboard.press("Tab");
     const fq = await p.evaluate(() => { const a = document.activeElement, s = getComputedStyle(a); return { text: a.textContent.trim(), stil: s.outlineStyle, farbe: s.outlineColor, breite: parseFloat(s.outlineWidth) }; });
-    g.pruefe("Fußzeile: nach „Lizenzen“ folgt per Tab „Quellcode (MIT)“ mit sichtbarem Fokusrahmen (≥ 2 px, helles Kupfer)", fq.text === "Quellcode (MIT)" && fq.stil === "solid" && fq.breite >= 2 && fq.farbe === "rgb(232, 185, 138)", JSON.stringify(fq));
+    g.pruefe("Fußzeile: nach „Lizenzen“ folgt per Tab „Quellcode (MIT)“ mit sichtbarem Fokusrahmen (≥ 2 px, weiß)", fq.text === "Quellcode (MIT)" && fq.stil === "solid" && fq.breite >= 2 && fq.farbe === "rgb(255, 255, 255)", JSON.stringify(fq));
     await p.keyboard.press("Tab");
     const fokus = await p.evaluate(() => { const a = document.activeElement, s = getComputedStyle(a); return { text: a.textContent.trim(), stil: s.outlineStyle, farbe: s.outlineColor, breite: parseFloat(s.outlineWidth) }; });
-    g.pruefe("Fokusrahmen (Tastatur) auf Petrol in hellem Kupfer (#E8B98A), mindestens 2 px", fokus.text === "Impressum" && fokus.stil === "solid" && fokus.farbe === "rgb(232, 185, 138)" && fokus.breite >= 2, JSON.stringify(fokus));
+    g.pruefe("Fokusrahmen (Tastatur) auf Schieferblau in Weiß, mindestens 2 px", fokus.text === "Impressum" && fokus.stil === "solid" && fokus.farbe === "rgb(255, 255, 255)" && fokus.breite >= 2, JSON.stringify(fokus));
     g.pruefe("Hinweis „Prüfen Sie die Ergebnisse …“ vor dem Laden ausgeblendet", await p.isHidden("#pruefHinweis"));
 
     await p.setInputFiles("#dateiwahl", test);
@@ -522,7 +524,7 @@ export async function ausfuehren() {
 
     // ---------- Nur helles Erscheinungsbild (Auftrag 09) ----------
     g.abschnitt("Nur helles Erscheinungsbild (unabhängig vom System, auch mit früher gespeichertem „dunkel“) – vollständig und kontrastsicher");
-    const HELL_HG = "rgb(244, 246, 245)";
+    const HELL_HG = "rgb(242, 243, 242)";
     /** Früher gespeicherter Wert des entfallenen Schalters (auf about:blank wirft localStorage → abfangen). */
     const wahlSetzen = (c, wahl) => c.addInitScript((s) => { try { if (location.protocol.startsWith("http") && !sessionStorage.getItem("gesetzt")) { localStorage.setItem("farbschema", s); sessionStorage.setItem("gesetzt", "1"); } } catch { /* about:blank */ } }, wahl);
     {
@@ -597,10 +599,10 @@ export async function ausfuehren() {
         return erg;
       };
       const hellSystem = await zustaendePruefen("light"), dunkelSystem = await zustaendePruefen("dark"), altDunkel = await zustaendePruefen("dark", "dunkel");
-      const HELL_WERTE = { seite: HELL_HG, kasten: "rgb(255, 255, 255)", text: "rgb(27, 36, 35)", text2: "rgb(85, 98, 95)",
-        kopf: "rgba(0, 0, 0, 0)", fuss: "rgb(15, 59, 61)", knopf: "rgb(15, 59, 61)", knopfText: "rgb(255, 255, 255)", zweit: "rgb(213, 222, 219)",
-        link: "rgb(15, 59, 61)", schema: "light", thema: "#f2f3f2" };
-      g.pruefe("Bei hellem UND dunklem System hell: Seite #F4F6F5, Flächen weiß, Text #1B2423/#55625F, Kopfleiste ohne eigene Fläche, Fußleiste Petrol, Hauptschaltfläche Petrol mit weißer Schrift, color-scheme „light“, theme-color #F2F3F2",
+      const HELL_WERTE = { seite: HELL_HG, kasten: "rgb(255, 255, 255)", text: "rgb(31, 58, 95)", text2: "rgb(93, 101, 116)",
+        kopf: "rgba(0, 0, 0, 0)", fuss: "rgb(31, 58, 95)", knopf: "rgb(31, 58, 95)", knopfText: "rgb(255, 255, 255)", zweit: "rgb(213, 222, 234)",
+        link: "rgb(31, 58, 95)", schema: "light", thema: "#f2f3f2" };
+      g.pruefe("Bei hellem UND dunklem System hell: Seite #F2F3F2, Flächen weiß, Titel Schieferblau, Nebentext #5D6574, Kopfleiste ohne eigene Fläche, Fußleiste und Hauptschaltfläche Schieferblau (#1F3A5F) mit weißer Schrift, color-scheme „light“, theme-color #F2F3F2",
         JSON.stringify(hellSystem.werte) === JSON.stringify(HELL_WERTE) && JSON.stringify(dunkelSystem.werte) === JSON.stringify(HELL_WERTE),
         JSON.stringify([hellSystem.werte, dunkelSystem.werte]));
       g.pruefe("System und früher gespeichertes „dunkel“ ohne Einfluss: überall genau dieselben Farben",

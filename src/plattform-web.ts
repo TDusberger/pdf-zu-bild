@@ -6,7 +6,7 @@
 // ohne Blob-URL aus und passt zur Content-Security-Policy (worker-src 'self').
 import * as pdfjs from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
-// Rahmen, Farben (Petrol & Kupfer) und Schriften wie www.dusberger.com.
+// Rahmen, Farben (Schieferblau) und Schriften (Outfit/Inter) wie www.dusberger.com.
 // Wird nach style.css geladen (main.ts importiert style.css vor „#plattform“) und überschreibt sie.
 // web.css bindet auch kopf.css der gemeinsamen Kopfleiste ein.
 import "./web.css";

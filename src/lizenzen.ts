@@ -9,7 +9,7 @@ const verweis = (adresse: string, text: string) => {
   a.textContent = text;
   a.target = "_blank";
   a.rel = "noopener noreferrer";
-  a.style.color = "var(--petrol-text)"; // heller Text auf dem Petrol-Band, in beiden Schemata
+  a.style.color = "var(--auf-blau)"; // heller Text auf dem schieferblauen Band
   return a;
 };
 const eintrag = (name: string, ...teile: (string | Node)[]) => {

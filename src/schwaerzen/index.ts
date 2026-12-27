@@ -138,7 +138,7 @@ function aktualisieren(): void {
   s.editor.aktualisieren();
 }
 
-/** Zeichnet die Schwärzungen in die kleine Vorschau; Vorschläge bekommen einen kupferfarbenen Rahmen. */
+/** Zeichnet die Schwärzungen in die kleine Vorschau; Vorschläge bekommen einen orangefarbenen Rahmen (Zustandsfarbe „Vorschlag“). */
 export async function vorschauZeichnen(nr: number): Promise<void> {
   const s = sitzung;
   const canvas = s?.u.kacheln[nr - 1]?.querySelector<HTMLCanvasElement>(".vorschau canvas");
@@ -160,7 +160,7 @@ export async function vorschauZeichnen(nr: number): Promise<void> {
   ctx.drawImage(roh.get(canvas)!, 0, 0);
   const ansicht = seite.getViewport({ scale: canvas.width / seite.getViewport({ scale: 1 }).width });
   einbrennen(nr, canvas, ansicht);
-  ctx.strokeStyle = "#e8b98a";
+  ctx.strokeStyle = "#f0a350"; // wie --vorschlag in schwaerzen.css
   for (const { r, vorschlag } of s.modell.aktiveRechtecke(nr)) {
     if (!vorschlag) continue;
     const k = zuKasten(ansicht, r);

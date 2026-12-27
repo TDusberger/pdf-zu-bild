@@ -3,7 +3,7 @@
 .sw-oeffnen, .sw-dialog .knopf { min-height: 44px; }
 
 /* ---------- Hinweise und Übersicht ---------- */
-.sw-warnung { margin: 0; padding: 9px 12px; border-radius: 6px; border: 1px solid var(--kupfer-wahl, var(--kupfer)); border-left-width: 5px; background: var(--neueste-hg); color: var(--text); font-size: .85rem; line-height: 1.45; }
+.sw-warnung { margin: 0; padding: 9px 12px; border-radius: 6px; border: 1px solid var(--markierung-rand, #b25e09); border-left-width: 5px; background: var(--neueste-hg); color: var(--text); font-size: .85rem; line-height: 1.45; }
 .sw-gesamt { margin: 8px 0 12px; font-size: .9rem; }
 .sw-frage { max-width: min(460px, calc(100% - 32px)); }
 .sw-frage p { margin: 0; line-height: 1.5; }
@@ -53,13 +53,13 @@ html:has(.sw-dialog[open]) { overflow: hidden; }
 .sw-blatt.zeichnet { cursor: crosshair; touch-action: pinch-zoom; }
 .sw-rechteck, .sw-neu { position: absolute; background: #000; }
 .sw-rechteck { container-type: size; display: flex; align-items: center; justify-content: center; overflow: hidden; cursor: move; user-select: none; }
-.sw-rechteck.vorschlag { outline: 1px solid #e8b98a; }
-.sw-rechteck span { color: #e8b98a; font-size: min(75cqh, 19cqw); line-height: 1; pointer-events: none; }
-.sw-rechteck.aus { background: rgb(154 84 20 / .12); outline: 1.5px dashed #9a5414; cursor: inherit; }
+.sw-rechteck.vorschlag { outline: 1px solid var(--vorschlag, #f0a350); }
+.sw-rechteck span { color: var(--vorschlag, #f0a350); font-size: min(75cqh, 19cqw); line-height: 1; pointer-events: none; }
+.sw-rechteck.aus { background: rgb(178 94 9 / .12); outline: 1.5px dashed var(--markierung-rand, #b25e09); cursor: inherit; }
 .sw-rechteck.gewaehlt, .sw-rechteck:focus-visible { outline: 3px solid #d9822b; outline-offset: 1px; z-index: 1; }
 .sw-neu { opacity: .7; pointer-events: none; }
 .sw-griff { position: absolute; z-index: 2; width: 44px; height: 44px; touch-action: none; }
-.sw-griff::after { content: ""; position: absolute; width: 14px; height: 14px; border-radius: 50%; background: #d9822b; border: 2px solid #fff; box-shadow: 0 0 0 1px #0f3b3d; }
+.sw-griff::after { content: ""; position: absolute; width: 14px; height: 14px; border-radius: 50%; background: #d9822b; border: 2px solid #fff; box-shadow: 0 0 0 1px #1f3a5f; }
 .sw-griff.lo { cursor: nwse-resize; } .sw-griff.lo::after { right: 0; bottom: 0; }
 .sw-griff.ru { cursor: nwse-resize; } .sw-griff.ru::after { left: 0; top: 0; }
 .sw-griff.ro { cursor: nesw-resize; } .sw-griff.ro::after { left: 0; bottom: 0; }

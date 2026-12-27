@@ -92,7 +92,7 @@ Technik: Vite, TypeScript (ohne Framework), [pdf.js](https://mozilla.github.io/p
 | `src/plattform-web.ts` | Worker-Start, Service Worker, Kopfleiste; `vite.config.ts` bindet die Datei als `#plattform` ein |
 | `src/style.css`, `src/web.css` | Grundgestaltung bzw. Rahmen, Farben und Schriften wie www.dusberger.com |
 | `src/gemeinsam/kopf/` | gemeinsame Kopfleiste (Kopie aus `../dusberger-com`, nicht von Hand ändern) |
-| `src/fonts/` | Schriften Inter und Source Serif 4 mit Lizenztexten (SIL OFL 1.1) |
+| `src/fonts/` | Schriften Inter und Outfit mit Lizenztexten (SIL OFL 1.1) |
 | `web/public/` | Manifest, Icons (`npm run icons` erzeugt die PNGs aus `icon.svg`) |
 | `web/sw.js` | Vorlage des Service Workers; der Build setzt Dateiliste und Version ein |
 | `vercel.json` | Vercel-Build-Einstellungen, Sicherheits-Header (CSP usw.) und Cache-Regeln |
@@ -210,7 +210,7 @@ Copyright 2026 Thorsten Dusberger.
   - pdf.js (`pdfjs-dist`, © Mozilla Foundation) – Apache License 2.0. Der Lizenztext wird beim Build
     aus `node_modules/pdfjs-dist/LICENSE` vollständig in die Seite übernommen; der ausgelieferte
     Worker trägt zusätzlich den Lizenzhinweis von pdf.js.
-  - Schriften Inter und Source Serif 4 – SIL Open Font License 1.1 (`src/fonts/OFL-*.txt`, beim
+  - Schriften Inter und Outfit – SIL Open Font License 1.1 (`src/fonts/OFL-*.txt`, beim
     Build ebenfalls in die Seite übernommen).
 - Werkzeuge, die nur beim Entwickeln und Testen genutzt und nicht ausgeliefert werden (Vite,
   TypeScript, Playwright, `@vercel/routing-utils`), stehen unter ihren eigenen Lizenzen.
