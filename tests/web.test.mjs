@@ -8,6 +8,7 @@ import { join, relative } from "node:path";
 import { browserStarten, fixturesErzeugen, gruppe, PROJEKT, pngGroesse } from "./hilfen.mjs";
 import { routenAnwenden, routenAusVercelJson, serverStarten, VERCEL_JSON, WEB } from "./vercel-server.mjs";
 import { pruefsummePruefen } from "../src/gemeinsam/kopf/pruefsumme.mjs";
+import { liveApps } from "../src/gemeinsam/kopf/apps.ts";
 import { interneBegriffeZaehlen, quelltexteDurchsuchen } from "../scripts/interne-begriffe.mjs";
 
 export { WEB };
@@ -678,9 +679,9 @@ export async function ausfuehren() {
         aktuell: [...document.querySelectorAll('#werkzeuge-menue [aria-current="page"]')].map((a) => [a.getAttribute("href"), a.querySelector(".dk-menue__aktuell")?.textContent]),
         live: [...document.querySelectorAll("#werkzeuge-menue a.dk-menue__link")].map((a) => a.getAttribute("href")),
       }));
-      g.pruefe("Enter öffnet das Aufklappmenü: alle 6 Kategorien, „PDF zu Bild“ als aktuell markiert (aria-current=\"page\", „geöffnet“)",
+      g.pruefe("Enter öffnet das Aufklappmenü: alle 6 Kategorien, „PDF zu Bild“ als aktuell markiert (aria-current=\"page\", „geöffnet“), alle fertigen Werkzeuge aus apps.ts verlinkt",
         z.expanded === "true" && !z.hidden && JSON.stringify(menue.kategorien) === JSON.stringify(["Dokumente & PDF", "Datenschutz", "KI", "Bildschirm & Video", "Text & Daten", "IT am Arbeitsplatz"]) &&
-          JSON.stringify(menue.aktuell) === JSON.stringify([["https://pdf.dusberger.com", "geöffnet"]]) && menue.live.length === 4, JSON.stringify({ z, menue }));
+          JSON.stringify(menue.aktuell) === JSON.stringify([["https://pdf.dusberger.com", "geöffnet"]]) && JSON.stringify(menue.live) === JSON.stringify(liveApps().map((a) => a.url)), JSON.stringify({ z, menue }));
       await pg.keyboard.press("Escape");
       z = await auf();
       g.pruefe("Escape schließt das Aufklappmenü und gibt den Fokus an „Werkzeuge“ zurück", z.expanded === "false" && z.hidden && z.fokus === "werkzeuge-knopf", JSON.stringify(z));

@@ -412,6 +412,7 @@ export async function ausfuehren() {
       await ausloesen(weg);
       await p.click(`text=${art}`);
       await erledigt();
+      for (let i = 0; i < 30 && (await menge()) <= vorher; i++) await p.waitForTimeout(100); // download-Ereignis kann nach der Meldung kommen
       g.pruefe(`Gemischt, „${weg}“: „${art}“ führt aus`, (await menge()) > vorher, `${(await menge()) - vorher}`);
     }
     await waehlen(2);
