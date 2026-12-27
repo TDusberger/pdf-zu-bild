@@ -30,7 +30,7 @@ Werkzeug für **https://pdf.dusberger.com/**, das PDF-Seiten in PNG-Bilder umwan
 
 > **Vorschläge sind unvollständig.** Prüfen Sie jede Seite, bevor Sie das Ergebnis weitergeben. Nicht erkannt wird Text in Bildern und Scans („Keine Textebene“), in Stempeln, Handschrift, ausgefüllten Formularfeldern und Textanmerkungen. Der Name der PDF-Datei steht auch im Namen der gespeicherten Bilder.
 
-Die Suche läuft im Browser ([personendaten-erkennung](https://github.com/TDusberger/personendaten-erkennung)). Beim ersten Gebrauch lädt sie rund 0,8 MB Wortlisten vom selben Server, danach geht sie auch offline.
+Die Suche läuft im Browser ([personendaten-erkennung](https://github.com/TDusberger/personendaten-erkennung), Version 1.2.0). Beim ersten Gebrauch lädt sie rund 0,8 MB Wortlisten vom selben Server, danach geht sie auch offline. Klappt das Laden nicht, nach Prüfen der Verbindung **Erneut suchen** wählen; die Seite muss dafür nicht neu geladen werden. Familienstand und Staatsangehörigkeit werden als „Persönliches Merkmal“ vorgeschlagen, wenn sie als Feld dastehen (Lebenslauf, Personalbogen), nicht in Anamnese oder Fließtext.
 
 ### Dokumentlisten (Edge und Chrome)
 

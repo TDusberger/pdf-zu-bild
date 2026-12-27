@@ -1,3 +1,133 @@
+# Bericht – personendaten-erkennung auf v1.2.0 angehoben
+
+Stand: 21.12.2026 · `npm test` grün (**326 bestanden, 0 fehlgeschlagen**) · nicht committet
+
+## Kurzfassung
+
+- **Das Paket steht auf v1.2.0** (Commit 9f87795). Ein bloßes `npm install` nach der Änderung in `package.json` hat die Sperrdatei nicht angepasst und v1.0.0 behalten. Erst `npm install github:TDusberger/personendaten-erkennung#v1.2.0` hat beide Dateien angepasst.
+- **Einziger neuer Typ ist `PERSONENMERKMAL`.** Er heißt „Persönliches Merkmal“, in der Liste der Seite wie in der Übersicht je Typ. Die Liste der Anzeigenamen ist jetzt als `Record<ErsetzTyp, string>` geschrieben. Fehlt ein Typ des Pakets, scheitert `tsc` und damit `npm test`. Ich habe das mit einer Gegenprobe geprüft.
+- **Im Lebenslauf findet v1.2.0 jetzt Institut, Hochschule, Schule, Familienstand und Staatsangehörigkeit.** Berufe wie „Oberärztin“ bleiben weiter stehen.
+- **Arztbrief-Gegentest bestanden.** „Klinik für Innere Medizin“, „Institut für Pathologie“, „Rückenschule“ und „verheiratet, 2 Kinder“ werden nicht vorgeschlagen. Allerdings wird „Nichtraucher“ als Angehörige vorgeschlagen, das war schon in v1.0.0 so.
+- **„Erneut suchen“ lädt nach einem Ladefehler wirklich neu.** Die Meldung verlangt kein Neuladen der Seite mehr.
+- **Die Startdateien wachsen nicht.** Die nachgeladenen Wortlisten wachsen um 129 KB (gepackt 58 KB), vor allem durch die neue Liste der Arzneimittelnamen.
+
+## Neue Typen
+
+Ich habe `ERSETZ_TYPEN` aus v1.0.0 und v1.2.0 verglichen. Hinzugekommen ist nur `PERSONENMERKMAL`, entfallen ist kein Typ. Die Übersicht je Typ nutzt dieselben Anzeigenamen. Der Lebenslauf-Test prüft dort „Persönliches Merkmal: 2 von 2 geschwärzt“.
+
+Der Typ ist nur zur Übersetzungszeit eingebunden (`import type`). In den ausgelieferten Dateien ändert sich dadurch nichts.
+
+## Gesperrte Schrift und Lage der Rechtecke
+
+An der Rückrechnung von Textstellen auf Rechtecke habe ich nichts geändert. Die bestehenden Abdeckungstests (Pixelvergleich mit Zeichenabstand, Wortabstand, Schriftbreite, gedrehten Seiten und Blocksatz) bestehen unverändert. Zusätzlich habe ich für alle Funde von v1.2.0 in den Texten dieses Berichts geprüft, dass `text.slice(start, ende)` genau den Fundtext ergibt, auch bei „H e n r i k e   F a l k e n r a t h“. Es gab keine Abweichung.
+
+Nicht geprüft: ein echtes PDF, dessen Textebene gesperrte Buchstaben mit Leerzeichen enthält. Die Test-PDFs aus dem Edge-Druck sperren über den Zeichenabstand, dort stehen keine Leerzeichen im Text.
+
+## Ladefehler
+
+| | Text |
+|---|---|
+| vorher | „… Bitte die Seite neu laden und es erneut versuchen; hilft das nicht, alle Fenster dieses Werkzeugs schließen und es neu öffnen. …“ |
+| jetzt | „Die Wortlisten konnten nicht geladen werden. Für den ersten Gebrauch ist eine Internetverbindung nötig. Bitte die Verbindung prüfen und „Erneut suchen“ wählen. Schwärzen von Hand geht weiterhin.“ |
+
+In pdf-zu-bild war dafür kein weiterer Code nötig: „Erneut suchen“ ruft `ladeWoerterbuecher()` schon bei jeder Suche auf, und v1.2.0 lädt nach einem Fehler neu. Der Test sperrt nur die Wortlisten, nicht die Erkennung selbst. Er prüft also genau den neuen Weg im Paket. Danach gibt er das Netz frei und wählt „Erneut suchen“. Ergebnis: Die geöffnete Seite wird geschwärzt, Meldung und „fehlgeschlagen“ verschwinden, ohne dass die Seite neu geladen wird. Edge merkt sich fehlgeschlagene Importe also nicht dauerhaft. Gegen v1.0.0 habe ich diesen Test nicht laufen lassen.
+
+## Lebenslauf: v1.0.0 gegen v1.2.0
+
+Gleicher Text wie im Browser, aus dem Test-PDF gelesen und von beiden Fassungen ausgewertet. Vorschläge: 30 → 33.
+
+| Angabe | v1.0.0 | v1.2.0 |
+|---|---|---|
+| Name (Überschrift, „Dr. med.“-Zeile, Unterschrift) | gefunden | gefunden |
+| Anschrift, Telefon, Mobil, E-Mail | gefunden | gefunden |
+| Geburtsdatum, Geburtsort | gefunden | gefunden |
+| Krankenhaus Lahnblick, Klinik am Schlosspark | gefunden | gefunden |
+| Institut Rosenhain | **übersehen**, nur der Ort | gefunden |
+| Philipps-Universität Marburg | **nur der Ort** | gefunden |
+| Elisabethschule Marburg | **nur der Ort** | gefunden |
+| Familienstand „verheiratet, zwei Kinder“ | **übersehen** | gefunden (Persönliches Merkmal) |
+| Staatsangehörigkeit „deutsch“ | **übersehen** | gefunden (Persönliches Merkmal) |
+| Zeiträume, Datum der Unterschrift, Referenz | gefunden | gefunden |
+| Fachärztin, Oberärztin, Assistenzärztin | **übersehen** | **übersehen** |
+
+## Schreibweisen der Überschrift
+
+Wie im letzten Bericht: Name als erste Zeile, darunter Anschrift, Telefon, eine Stelle im Werdegang und Ort mit Datum. In den Zeilen mit E-Mail steht die Adresse unter der Telefonnummer und der Name zusätzlich als Unterschrift am Ende.
+
+| Überschrift | E-Mail im Text | v1.0.0 | v1.2.0 |
+|---|---|---|---|
+| `Lebenslauf Henrike Falkenrath` | nein | gefunden | gefunden |
+| `Falkenrath, Henrike` | nein | gefunden | gefunden |
+| `HENRIKE FALKENRATH` | nein | **übersehen** | gefunden |
+| `H e n r i k e   F a l k e n r a t h` (gesperrt) | nein | **übersehen** | gefunden |
+| `Henrike` / `Falkenrath` auf zwei Zeilen | nein | **übersehen** | gefunden |
+| `Yelva Quandtmoor` (seltener Name) | nein | **übersehen** | **übersehen** |
+| `Yelva Quandtmoor` | yelva.quandtmoor@… | **übersehen**, Unterschrift auch | **übersehen**, Unterschrift auch |
+| `YELVA QUANDTMOOR` | yelva.quandtmoor@… | **übersehen**, Unterschrift auch | **übersehen**, Unterschrift auch |
+| `Y e l v a   Q u a n d t m o o r` | yelva.quandtmoor@… | **übersehen**, Unterschrift auch | **übersehen**, Unterschrift auch |
+| `Yelva` / `Quandtmoor` auf zwei Zeilen | yelva.quandtmoor@… | **übersehen**, Unterschrift auch | gefunden, Unterschrift auch |
+
+Ein seltener Name wird also trotz E-Mail-Adresse nicht gefunden. Die neue Regel im Paket nimmt einen Namen aus der Adresse nur, wenn mindestens ein Teil in einer Namensliste steht. Gegenprobe: Mit `Henrike Quandtmoor` und henrike.quandtmoor@… findet v1.2.0 den Namen auch in Großbuchstaben als Ganzes, v1.0.0 nur in zwei Stücken. Wenn Vor- und Nachname selten sind, findet v1.2.0 den Namen nur dann, wenn er über zwei Zeilen am Dokumentanfang steht.
+
+## Gegentest Arztbrief
+
+Neues erfundenes Test-PDF im Stil eines Arztbriefs, geprüft im Browser über den Editor (`tests/schwaerzen.test.mjs`, Abschnitt „Arztbrief“) und mit beiden Fassungen direkt.
+
+| Stelle | v1.0.0 | v1.2.0 |
+|---|---|---|
+| „Klinik für Innere Medizin“ (Briefkopf und Text) | stehen gelassen | stehen gelassen |
+| „Institut für Pathologie“ | stehen gelassen | stehen gelassen |
+| „Rückenschule“ | stehen gelassen | stehen gelassen |
+| Sozialanamnese „verheiratet, 2 Kinder“ | stehen gelassen | stehen gelassen |
+| „Nichtraucher“ direkt nach „2 Kinder“ | **vorgeschlagen** als Angehörige („Name nach ‚Kinder‘“) | **vorgeschlagen**, ebenso |
+| Patient, Geburtsdatum, Aufenthalt, Anschrift der Klinik, unterschreibender Arzt | vorgeschlagen | vorgeschlagen |
+
+Der Test scheitert, wenn eine der vier verlangten Stellen oder ein „Persönliches Merkmal“ vorgeschlagen wird. „Nichtraucher“ prüft er nicht, das gehört ins Paket.
+
+## Größe
+
+Gemessen in `dist-web`, gepackt mit gzip Stufe 9.
+
+| Datei | v1.0.0 | v1.2.0 |
+|---|---|---|
+| Erkennung (`assets/erkennung/dist-…js`) | 268.381 (107.702) | 290.955 (117.163) |
+| Arzneimittelnamen (neu) | – | 106.739 (48.668) |
+| übrige Wortlisten | unverändert | unverändert |
+| **Erkennung und Wortlisten zusammen** | **1.841.574 (738.140)** | **1.970.887 (796.269)** |
+| Lizenzanzeige (nachgeladen) | 7.535 | 8.169 |
+| `index.html` | 43.146 | 43.146 |
+| Start-JavaScript | 471.883 | 471.883 |
+| Start-CSS | 26.259 | 26.259 |
+| `sw.js` | 4.005 | 4.049 |
+
+Angaben in Byte, gepackt in Klammern. Die Startdateien bleiben gleich groß; gepackt ist das Start-JavaScript 2 Byte größer, weil sich die Namen nachgeladener Dateien geändert haben. `sw.js` wächst um 44 Byte, weil die neue Wortliste in seiner Liste der nachzuladenden Dateien steht; ohne sie ginge die Suche offline nicht. Die Angabe „rund 0,8 MB“ im Editor und in der README stimmt weiterhin, gepackt sind es 0,80 MB.
+
+## Lizenzen
+
+Neue Quelle im Paket: „Arzneimittel- und Wirkstoffnamen“ aus Wikidata unter CC0, ohne eigene Lizenztextdatei. Die Lizenzanzeige liest `QUELLEN` direkt aus dem Paket und zeigt die Quelle ohne Änderung an. `scripts/check-build-web.mjs` prüft jedes Feld jeder Quelle und jede Datei in `lizenztexte/` gegen das Paket; die Prüfung ist mit der neuen Quelle grün. An `check-build-web.mjs` war deshalb nichts zu ändern.
+
+## Vorschläge für das Paket personendaten-erkennung
+
+In pdf-zu-bild ist nichts davon nachgebaut.
+
+1. **„Nichtraucher“ nach „Kinder“** wird als Name einer angehörigen Person vorgeschlagen. In Sozialanamnesen ist diese Reihenfolge üblich.
+2. **Seltener Vor- und Nachname mit E-Mail-Adresse:** Der Name gilt nicht, weil kein Teil in einer Namensliste steht. Denkbar wäre, den Namen zu übernehmen, wenn genau diese Wörter am Dokumentanfang oder als Unterschrift stehen.
+3. **Berufe und Funktionen** („Fachärztin für Innere Medizin“, „Oberärztin“) bleiben im Lebenslauf stehen.
+
+## Tests
+
+`tests/schwaerzen.test.mjs` hat jetzt 117 statt 114 Prüfungen. Neu sind:
+
+- „Persönliches Merkmal“ im Lebenslauf und in der Übersicht je Typ,
+- der Arztbrief-Gegentest,
+- „Erneut suchen“ nach einem Ladefehler.
+
+Dazu prüft `tsc` die Vollständigkeit der Anzeigenamen. Die anderen Gruppen sind unverändert grün (107 und 102).
+
+Nebenbei: `npm install` meldet zwei Schwachstellen in `path-to-regexp`, über `@vercel/routing-utils`. Das ist nur eine Testhilfe und war vor dem Anheben schon so; ich habe dort nichts geändert.
+
+---
+
 # Bericht – Schwärzen: Vorschläge erst je Seite, Warnung bei gemischten Seiten
 
 Stand: 21.12.2026 · `npm test` grün (**323 bestanden, 0 fehlgeschlagen**) · nicht committet

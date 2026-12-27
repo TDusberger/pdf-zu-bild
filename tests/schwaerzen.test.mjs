@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { getDocument, OPS as PDFJS_OPS } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { browserStarten, gruppe, PROJEKT, TMP } from "./hilfen.mjs";
 import { dunkel, durchgesickert, gleich, nurSchwarz, pngLesen, schwarz, zugeschnitten } from "./png.mjs";
-import { ANGABEN, druckPdfs, handPdf } from "./schwaerzen-pdf.mjs";
+import { ANGABEN, ARZTBRIEF_FREI, druckPdfs, handPdf } from "./schwaerzen-pdf.mjs";
 import { bedienungsMaengel } from "./schwaerzen-maengel.mjs";
 import { serverStarten } from "./vercel-server.mjs";
 
@@ -574,20 +574,30 @@ export async function ausfuehren() {
 
   async function fehlerfall() {
     const { ctx, p, zu } = await kontext();
-    await ctx.route("**/erkennung/**", (r) => r.abort());
+    // Nur die Wortlisten sperren, nicht die Erkennung selbst: So zeigt der Neuversuch, dass ladeWoerterbuecher() nach einem Fehler neu lädt
+    const sperre = (r) => (/\/erkennung\/dist-/.test(r.request().url()) ? r.continue() : r.abort());
+    await ctx.route("**/erkennung/**", sperre);
     await laden(p, pdf.voll, 3);
     await oeffnen(p, 1);
     await p.waitForFunction(() => /Suche fehlgeschlagen/.test(document.querySelector(".sw-stand").textContent));
     const text = await p.textContent(".sw-hinweise"), leer = await gesamt(p);
     await p.click('[aria-label^="Rechteck einfügen"]');
-    g.pruefe("Wortlisten nicht erreichbar: verständliche Meldung im Editor, Schwärzen von Hand geht weiter",
-      /Wortlisten konnten nicht geladen werden/.test(text) && (await zahl(p))[0] === 1 && !(await p.$(".sw-typ")), text);
+    g.pruefe("Wortlisten nicht erreichbar: verständliche Meldung im Editor mit „Erneut suchen“ statt Neuladen, Schwärzen von Hand geht weiter",
+      /Wortlisten konnten nicht geladen werden.*„Erneut suchen“/.test(text) && !/neu laden|Neuladen/.test(text) && (await zahl(p))[0] === 1 && !(await p.$(".sw-typ")), text);
     g.pruefe("Suche fehlgeschlagen: steht so über den Seiten, nicht „keine Personendaten gefunden“",
       leer === "Die Suche nach Personendaten ist fehlgeschlagen. Keine Seite ist geschwärzt. Bitte jede Seite prüfen." &&
         (await gesamt(p)).startsWith("Die Suche nach Personendaten ist fehlgeschlagen. Seite 1 ist geschwärzt (1 Stelle), Seiten 2 und 3 nicht."), leer);
     await p.click(".sw-fertig");
     await oeffnen(p, 2);
     g.pruefe("Zweites Öffnen startet die Suche nicht von selbst neu", /Suche fehlgeschlagen/.test(await stand(p)));
+    // Netz wieder da: „Erneut suchen“ lädt die Wortlisten wirklich neu, ohne die Seite neu zu laden
+    await ctx.unroute("**/erkennung/**", sperre);
+    await p.click("text=Erneut suchen");
+    await p.waitForFunction(() => document.querySelectorAll(".sw-typ").length > 0 && !/gesucht/.test(document.querySelector(".sw-stand").textContent), null, { timeout: 30000 });
+    const danach = await p.textContent(".sw-hinweise");
+    g.pruefe("Nach dem Ladefehler: „Erneut suchen“ lädt die Wortlisten neu und schwärzt die geöffnete Seite 1, die Meldung ist weg",
+      (await zahl(p))[0] >= 11 && !/Wortlisten konnten nicht/.test(danach) && !/fehlgeschlagen/.test(await stand(p)) && !/fehlgeschlagen/.test(await gesamt(p)),
+      `${await stand(p)} | ${await gesamt(p)}`);
     await zu(true); // Ladefehler in der Konsole sind hier erwartet
   }
 
@@ -644,6 +654,19 @@ export async function ausfuehren() {
     } finally { await mitLeisten.close(); }
   }
 
+  // ---------- Gegentest Arztbrief: Abteilungen, Rückenschule, Sozialanamnese bleiben stehen ----------
+  async function arztbrief() {
+    const { p, zu } = await kontext();
+    await laden(p, pdf.arztbrief, 1);
+    await vorschlagen(p, true);
+    const funde = await p.$$eval(".sw-stelle", (l) => l.map((k) => `${k.querySelector("b").textContent.replace(/^\d+\. /, "")}: ${k.querySelector("span").textContent}`));
+    const falsch = funde.filter((f) => ARZTBRIEF_FREI.some((w) => f.includes(w)) || f.startsWith("Persönliches Merkmal"));
+    g.pruefe("Arztbrief: Patient vorgeschlagen; „Klinik für Innere Medizin“, „Institut für Pathologie“, „Rückenschule“ und „verheiratet, 2 Kinder“ nicht",
+      !falsch.length && funde.some((f) => f.includes("Ludwig Brandstätter")), falsch.length ? `vorgeschlagen: ${falsch.join(" | ")}` : `${funde.length} Funde`);
+    g.abschnitt(`Arztbrief, alle Funde: ${funde.join(" | ")}`);
+    await zu();
+  }
+
   async function ohneFunde() {
     const { p, zu } = await kontext();
     await laden(p, pdf.leer, 1);
@@ -665,6 +688,9 @@ export async function ausfuehren() {
     g.pruefe("Lebenslauf: Name als Überschrift, Anschrift, Telefon, E-Mail, Geburtsdatum und Arbeitgeber vorgeschlagen",
       !fehlt.length && kopf.some((k) => k.y1 < 0.13), fehlt.length ? `fehlt: ${fehlt.join(", ")}` : `${funde.length} Funde`);
     g.abschnitt(`Lebenslauf, alle Funde: ${funde.join(" | ")}`);
+    const typen = await p.$$eval(".sw-typ summary", (l) => l.map((s) => s.textContent));
+    g.pruefe("Lebenslauf: Familienstand und Staatsangehörigkeit als „Persönliches Merkmal“, auch in der Übersicht je Typ",
+      funde.filter((f) => f.startsWith("Persönliches Merkmal: ")).length === 2 && typen.includes("Persönliches Merkmal: 2 von 2 geschwärzt"), typen.join(" | "));
     await p.click(".sw-fertig");
     await p.screenshot({ path: join(TMP, "sw-lebenslauf.png"), fullPage: true });
     writeFileSync(join(TMP, "sw-lebenslauf-seite.png"), await rohSpeichern(p));
@@ -679,7 +705,7 @@ export async function ausfuehren() {
       try { await fn(); } catch (e) { g.pruefe(`${name}: läuft durch`, false, String(e.message).split("\n").slice(0, 3).join(" ")); }
     };
     // Höchstens fünf Abschnitte zugleich, damit der Rechner nicht überlastet und nichts nur aus Zeitnot scheitert
-    await Promise.all([lauf("Druck-PDF", druck), lauf("Sonderfälle", sonderfaelle), lauf("Schalten", schalten), lauf("Von Hand", vonHand)]);
+    await Promise.all([lauf("Druck-PDF", druck), lauf("Sonderfälle", sonderfaelle), lauf("Schalten", schalten), lauf("Von Hand", vonHand), lauf("Arztbrief", arztbrief)]);
     await Promise.all([
       ...["dunkel", "hell"].flatMap((s) => [375, 1280].map((b) => lauf(`Bedienung ${s} ${b}`, () => bedienung(s, b)))),
       lauf("Nachladen", nachladen),

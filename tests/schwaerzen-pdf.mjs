@@ -33,6 +33,16 @@ const LEBENSLAUF = `<h1>Henrike Falkenrath</h1><h2>Dr. med. Henrike Falkenrath, 
   <h3>Referenz</h3><p>Prof. Dr. Joachim Wendelstein, Krankenhaus Lahnblick</p>
   <p>Marburg, 12.01.2026</p><p>Henrike Falkenrath</p>`;
 
+// Gegentest im Stil eines Arztbriefs: Fachabteilungen, „Rückenschule“ und die Sozialanamnese sind keine Personendaten
+export const ARZTBRIEF_FREI = ["Innere Medizin", "Pathologie", "Rückenschule", "verheiratet", "Kinder"];
+const ARZTBRIEF = `<h1>Klinik für Innere Medizin</h1><p>Krankenhaus Lahnblick · Ahornstraße 27 · 35037 Marburg</p><h2>Arztbrief</h2>
+  <p>Sehr geehrte Frau Kollegin,<br>wir berichten über Herrn Ludwig Brandstätter, geb. 14.03.1958, der vom 02.02.2026 bis 05.02.2026 bei uns stationär behandelt wurde.</p>
+  <p>Diagnosen: Lumbago, arterielle Hypertonie.</p>
+  <p>Sozialanamnese: verheiratet, 2 Kinder, Nichtraucher, lebt mit seiner Ehefrau im eigenen Haus.</p>
+  <p>Histologie (Institut für Pathologie): kein Anhalt für Malignität.</p>
+  <p>Empfehlung: Teilnahme an einer Rückenschule, Wiedervorstellung in der Klinik für Innere Medizin in sechs Wochen.</p>
+  <p>Mit freundlichen Grüßen<br>Dr. med. Joachim Wendelstein</p>`;
+
 export async function druckPdfs(browser) {
   const ordner = join(TMP, "fixtures");
   mkdirSync(ordner, { recursive: true });
@@ -49,6 +59,9 @@ export async function druckPdfs(browser) {
   await seite.setContent(`<style>@page{size:A4;margin:25mm}body{margin:0;font:11pt Arial}.f{display:inline-block;width:45mm}</style>${LEBENSLAUF}`);
   aus.lebenslauf = join(ordner, "schwaerzen-lebenslauf.pdf");
   writeFileSync(aus.lebenslauf, await seite.pdf({ preferCSSPageSize: true }));
+  await seite.setContent(`<style>@page{size:A4;margin:25mm}body{margin:0;font:11pt Arial}</style>${ARZTBRIEF}`);
+  aus.arztbrief = join(ordner, "schwaerzen-arztbrief.pdf");
+  writeFileSync(aus.arztbrief, await seite.pdf({ preferCSSPageSize: true }));
   await seite.setContent("<p>Der Tisch ist rund und das Wetter war gestern schön.</p>");
   aus.leer = join(ordner, "schwaerzen-leer.pdf");
   writeFileSync(aus.leer, await seite.pdf({ format: "A4" }));

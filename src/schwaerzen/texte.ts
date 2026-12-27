@@ -1,8 +1,9 @@
 // Texte des Programmteils „Schwärzen“. Bewusst nicht in src/texte.ts: Dieser Teil wird erst mit der ersten
 // PDF geladen, die Startdateien sollen nicht wachsen.
+import type { ErsetzTyp } from "personendaten-erkennung";
 
-/** Anzeigenamen der Typen aus personendaten-erkennung (ERSETZ_TYPEN). */
-const TYPEN: Record<string, string> = {
+/** Anzeigenamen der Typen aus personendaten-erkennung (ERSETZ_TYPEN). Bringt das Paket einen neuen Typ, scheitert tsc hier. */
+const TYPEN: Record<ErsetzTyp, string> = {
   PATIENT: "Patient", ANGEHOERIGER: "Angehörige", ARZT: "Ärztlicher Dienst", PFLEGE: "Pflege", PERSONAL: "Weiteres Personal",
   PERSON: "Andere Person", GEBURTSDATUM: "Geburtsdatum", DATUM: "Datum", ALTER: "Alter ab 90", FALLNUMMER: "Fallnummer",
   PATIENTENNUMMER: "Patientennummer", AUFTRAGSNUMMER: "Auftragsnummer", KVNR: "Versichertennummer", ARZTNUMMER: "Arztnummer",
@@ -10,9 +11,9 @@ const TYPEN: Record<string, string> = {
   AUSWEISNUMMER: "Ausweisnummer", KENNZEICHEN: "Kfz-Kennzeichen", KRANKENKASSE: "Krankenkasse", ADRESSE: "Straße", PLZ: "Postleitzahl",
   ORT: "Ort", EINRICHTUNG: "Einrichtung", TELEFON: "Telefon", EMAIL: "E-Mail", IBAN: "IBAN", KREDITKARTE: "Kreditkarte",
   BENUTZERNAME: "Benutzername", PASSWORT: "Passwort", SCHLUESSEL: "Zugangsschlüssel", IP_ADRESSE: "IP-Adresse", RECHNERNAME: "Rechnername",
-  STATION: "Station", ZIMMER: "Zimmer", BERUF: "Beruf", ARBEITGEBER: "Arbeitgeber",
+  STATION: "Station", ZIMMER: "Zimmer", BERUF: "Beruf", ARBEITGEBER: "Arbeitgeber", PERSONENMERKMAL: "Persönliches Merkmal",
 };
-export const typName = (typ: string): string => TYPEN[typ] ?? typ;
+export const typName = (typ: string): string => TYPEN[typ as ErsetzTyp] ?? typ;
 
 export const OHNE_TEXT = "Keine Textebene – nur Schwärzen von Hand möglich";
 export const MIT_FORMULAR = "Formularfelder und Textanmerkungen werden nicht durchsucht – bitte von Hand schwärzen";
@@ -22,8 +23,8 @@ export const ERKLAERUNG =
   "Stempel und Handschrift werden nicht erkannt. Der Name der PDF-Datei steht auch im Namen der gespeicherten Bilder. " +
   "Beim ersten Mal werden Wortlisten geladen (rund 0,8 MB).";
 export const LADEFEHLER =
-  "Die Wortlisten konnten nicht geladen werden. Für den ersten Gebrauch ist eine Internetverbindung nötig. Bitte die Seite neu laden " +
-  "und es erneut versuchen; hilft das nicht, alle Fenster dieses Werkzeugs schließen und es neu öffnen. Schwärzen von Hand geht weiterhin.";
+  "Die Wortlisten konnten nicht geladen werden. Für den ersten Gebrauch ist eine Internetverbindung nötig. Bitte die Verbindung prüfen " +
+  "und „Erneut suchen“ wählen. Schwärzen von Hand geht weiterhin.";
 
 const zahlwort = (n: number, eins: string, viele: string): string => `${n} ${n === 1 ? eins : viele}`;
 
