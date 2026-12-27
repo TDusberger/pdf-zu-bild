@@ -51,7 +51,8 @@ function texteEinsetzen(): Plugin {
     // Schriften (src/fonts, aus ../dusberger-com übernommen)
     lizenzInter: htmlMaskieren(readFileSync(resolve(WURZEL, "src/fonts/OFL-Inter.txt"), "utf8").trim()),
     lizenzSourceSerif: htmlMaskieren(readFileSync(resolve(WURZEL, "src/fonts/OFL-Source-Serif-4.txt"), "utf8").trim()),
-    // Kopfleiste wie www.dusberger.com (Logo, „Werkzeuge ▾“, Über mich, Kontakt, Hell/Dunkel, Handy-Menü)
+    lizenzOutfit: htmlMaskieren(readFileSync(resolve(WURZEL, "src/fonts/OFL-Outfit.txt"), "utf8").trim()),
+    // Kopfleiste wie www.dusberger.com (Logo, „Werkzeuge ▾“, Quellcode, Über mich, Kontakt, Handy-Menü)
     kopfleiste: kopfHtml({ sprache: "de", aktuell: "pdf-zu-bild" }),
     // Jahr in der Fußzeile („© <Jahr> Thorsten Dusberger“), beim Build eingesetzt wie auf der Startseite
     jahr: String(new Date().getFullYear()),

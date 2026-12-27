@@ -10,11 +10,9 @@
 //  4) Pflichtdateien: index.html, sw.js (mit vollständiger Dateiliste), Manifest, Icons;
 //     KEINE .htaccess (Hosting auf Vercel, die Header stehen in vercel.json)
 //  5) kein eval / new Function im ausgelieferten Code (CSP ohne 'unsafe-eval')
-//  6) Schriften und Farben wie www.dusberger.com: Inter und Source Serif 4 selbst ausgeliefert,
-//     Lizenzen eingesetzt; Farbschema: Standard dunkel (kein prefers-color-scheme, ein Block
-//     :root:not([data-farbschema="hell"]) mit color-scheme: dark, kein eigener „dunkel“-Block),
-//     theme-color #030c0d (passt der Schalter an), /farbschema.js byte-gleich mit
-//     src/gemeinsam/kopf/farbschema.js und vor dem CSS eingebunden (kein Aufblitzen), Favicon „Schlüsselloch“
+//  6) Schriften: Inter, Source Serif 4 und Outfit 500 (Marke der Kopfleiste) selbst ausgeliefert,
+//     Lizenzen eingesetzt; nur helles Erscheinungsbild (Auftrag 09): kein data-farbschema, kein
+//     prefers-color-scheme, kein color-scheme dark, kein farbschema.js; theme-color #f2f3f2; Favicon „Schlüsselloch“
 //  7) gemeinsame Kopfleiste: Kopie src/gemeinsam/kopf unverändert (Prüfsumme), Kopfleiste eingesetzt
 //  8) Schwärzen: Erkennung und Wortlisten nur nachgeladen (nicht in Startdateien und Precache), Quellen der
 //     Wortlisten vollständig in der Anzeige „Lizenzen“, Lizenztexte aus dem Paket unverändert mitgeliefert
@@ -117,39 +115,25 @@ for (const d of dateien.filter((d) => /\.js$/.test(d))) {
 }
 
 // ---- 6) Schriften und Farben ----
-for (const s of ["inter-latin-400-normal", "inter-latin-500-normal", "inter-latin-600-normal", "source-serif-4-latin-400-normal", "source-serif-4-latin-600-normal"]) {
+for (const s of ["inter-latin-400-normal", "inter-latin-500-normal", "inter-latin-600-normal", "source-serif-4-latin-400-normal", "source-serif-4-latin-600-normal", "outfit-latin-500-normal"]) {
   if (!dateien.some((d) => d.startsWith(`assets/${s}-`) && d.endsWith(".woff2"))) fehler(`Schrift fehlt in dist-web/assets: ${s}.woff2`);
 }
 const webHtml = text("index.html");
-for (const name of ["pdf.js", "Inter", "Source Serif 4"]) if (!webHtml.includes(`<b>${name}</b>`)) fehler(`index.html: Lizenz für ${name} fehlt`);
-if ((webHtml.match(/SIL OPEN FONT LICENSE Version 1\.1/g) ?? []).length !== 2) fehler("index.html: OFL-Lizenztexte für Inter und Source Serif 4 fehlen");
+for (const name of ["pdf.js", "Inter", "Source Serif 4", "Outfit"]) if (!webHtml.includes(`<b>${name}</b>`)) fehler(`index.html: Lizenz für ${name} fehlt`);
+if ((webHtml.match(/SIL OPEN FONT LICENSE Version 1\.1/g) ?? []).length !== 3) fehler("index.html: OFL-Lizenztexte für Inter, Source Serif 4 und Outfit fehlen");
 if (/\{\{\w+\}\}/.test(webHtml)) fehler("index.html: offener Platzhalter");
-if (!/<meta name="color-scheme" content="light dark"/.test(webHtml)) fehler("index.html: color-scheme „light dark“ fehlt");
-if ((webHtml.match(/<meta name="theme-color"/g) ?? []).length !== 1 || !/<meta name="theme-color" content="#030c0d"/.test(webHtml)) fehler("index.html: genau ein theme-color mit #030c0d (dunkler Standard) erwartet");
-// Farbschema: Standard dunkel (unabhängig von prefers-color-scheme), hell nur über den Schalter
+if (!/<meta name="color-scheme" content="light"/.test(webHtml)) fehler("index.html: color-scheme „light“ fehlt");
+if ((webHtml.match(/<meta name="theme-color"/g) ?? []).length !== 1 || !/<meta name="theme-color" content="#f2f3f2"/.test(webHtml)) fehler("index.html: genau ein theme-color mit #f2f3f2 erwartet");
+// Nur ein helles Erscheinungsbild: keine Dunkel-Regeln, kein farbschema.js
 for (const d of dateien.filter((d) => /\.css$/.test(d))) {
   const css = text(d);
-  if (/prefers-color-scheme/.test(css)) fehler(`${d}: prefers-color-scheme darf das Farbschema nicht mehr bestimmen (Standard ist dunkel)`);
+  if (/prefers-color-scheme|data-farbschema|color-scheme:\s*dark/.test(css)) fehler(`${d}: Dunkel-Regeln (prefers-color-scheme, data-farbschema oder color-scheme dark) – es gibt keinen Dunkelmodus mehr`);
   if (/^assets\/schwaerzen-/.test(d)) continue; // nachgeladener Teil, nutzt die Farben der Startdatei
   if (!/color-scheme:\s*light/.test(css)) fehler(`${d}: color-scheme: light fehlt`);
-  // Minifiziert: :root:not([data-farbschema=hell]){…}
-  const dunkel = [...css.matchAll(/:root:not\(\[data-farbschema="?hell"?\]\)\s*\{([^}]*)\}/g)].map((m) => m[1]);
-  if (!dunkel.some((b) => /color-scheme:\s*dark/.test(b) && /--hg:/.test(b))) fehler(`${d}: dunkles Standardschema (:root:not([data-farbschema="hell"]) mit color-scheme: dark) fehlt`);
-  if (!dunkel.some((b) => /--dk-kopf-hg:/.test(b))) fehler(`${d}: Farben der gemeinsamen Kopfleiste (gemeinsam/kopf/kopf.css) fehlen`);
-  if (/:root\[data-farbschema="?dunkel"?\]/.test(css)) fehler(`${d}: eigener Block für [data-farbschema="dunkel"] ist überflüssig (dunkel ist Standard)`);
+  if (!/--dk-blau:\s*#1f3a5f/i.test(css)) fehler(`${d}: Farben der gemeinsamen Kopfleiste (gemeinsam/kopf/kopf.css) fehlen`);
 }
-if (!dateien.includes("farbschema.js")) fehler("Pflichtdatei fehlt: farbschema.js");
-else {
-  const fs = text("farbschema.js");
-  const modul = readFileSync("src/gemeinsam/kopf/farbschema.js", "utf8");
-  if (fs.replace(/\r\n/g, "\n") !== modul.replace(/\r\n/g, "\n")) fehler("farbschema.js: weicht von src/gemeinsam/kopf/farbschema.js ab (nach web/public/farbschema.js kopieren)");
-  if (!/localStorage\.getItem\("farbschema"\)/.test(fs) || /document\.cookie|fetch\(|XMLHttpRequest|innerHTML/.test(fs)) fehler("farbschema.js: unerwarteter Inhalt");
-}
-const kopf = webHtml.slice(0, webHtml.indexOf("</head>"));
-const skriptPos = kopf.search(/<script src="\/farbschema\.js"><\/script>/);
-const cssPos = kopf.search(/<link rel="stylesheet"/);
-if (skriptPos < 0) fehler("index.html: <script src=\"/farbschema.js\"></script> (ohne async/defer/module) fehlt im <head>");
-else if (cssPos >= 0 && skriptPos > cssPos) fehler("index.html: farbschema.js steht nach dem Stylesheet (Aufblitzen)");
+if (dateien.includes("farbschema.js") || /farbschema/.test(webHtml)) fehler("farbschema.js gibt es nicht mehr (web/public und Kopf-Vorlage in src/texte.ts bereinigen)");
+if (!webHtml.includes('href="https://github.com/TDusberger/pdf-zu-bild" rel="noopener">Quellcode</a>')) fehler("index.html: „Quellcode“ in der Kopfleiste zeigt nicht auf das eigene Repository");
 for (const d of ["favicon.svg", "favicon.ico"]) if (!dateien.includes(d)) fehler(`Pflichtdatei fehlt: ${d}`);
 
 // ---- 7) gemeinsame Kopfleiste ----
@@ -188,5 +172,5 @@ if (probleme.length) {
 }
 console.log(
   `✓ ${OUT}/ (${dateien.length} Dateien, ${kb} KB): keine externen Ressourcen, keine internen Begriffe, ` +
-    `Worker als eigene Datei (${worker[0]}), Service Worker mit vollständiger Dateiliste, kein eval, Schriften und Lizenzen, Farbschema (Standard dunkel), gemeinsame Kopfleiste, Wortlisten nur nachgeladen, deren Lizenzen vollständig.`,
+    `Worker als eigene Datei (${worker[0]}), Service Worker mit vollständiger Dateiliste, kein eval, Schriften und Lizenzen, nur helles Erscheinungsbild, gemeinsame Kopfleiste, Wortlisten nur nachgeladen, deren Lizenzen vollständig.`,
 );

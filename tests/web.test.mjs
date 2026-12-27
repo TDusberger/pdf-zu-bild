@@ -210,10 +210,10 @@ export async function ausfuehren() {
   const swListe = JSON.parse(/const DATEIEN = (\[.*?\]);/.exec(readFileSync(join(WEB, "sw.js"), "utf8"))[1]);
   const assets = pfade.filter((p) => p.startsWith("/assets/"));
   const ikonen = ["/icon.svg", "/icon-192.png", "/icon-512.png", "/manifest.webmanifest"];
-  g.pruefe("Cache: /, /index.html, /sw.js, /farbschema.js no-cache", ["/", "/index.html", "/sw.js", "/farbschema.js"].every((p) => cache(p) === "no-cache"));
+  g.pruefe("Cache: /, /index.html, /sw.js no-cache; kein /farbschema.js mehr", ["/", "/index.html", "/sw.js"].every((p) => cache(p) === "no-cache") && !pfade.includes("/farbschema.js") && !JSON.stringify(VERCEL_JSON).includes("farbschema"));
   const code = assets.filter((p) => /\.(js|css)$/.test(p)), schriftdateien = assets.filter((p) => /\.woff2$/.test(p));
   g.pruefe(`Cache: gehashte assets (${code.length} Code, ${schriftdateien.length} Schriften) 1 Jahr immutable`,
-    code.length > 3 && schriftdateien.length === 5 && assets.length === code.length + 5 &&
+    code.length > 3 && schriftdateien.length === 6 && assets.length === code.length + 6 &&
       assets.every((p) => /-[\w-]{8,}\.(js|css|woff2)$/.test(p) && cache(p) === "public, max-age=31536000, immutable"), assets.join(", "));
   g.pruefe("Cache: Icons, Favicon und Manifest 1 Woche", [...ikonen, "/favicon.svg", "/favicon.ico"].every((p) => cache(p) === "public, max-age=604800"));
   const ohneCache = pfade.filter((p) => !cache(p));
@@ -257,14 +257,12 @@ export async function ausfuehren() {
     g.pruefe("Fußzeile: „Quellcode (MIT)“ (Repository aus apps.ts), Impressum und Datenschutz zeigen auf https://www.dusberger.com/…",
       repo === "https://github.com/TDusberger/pdf-zu-bild" && links.join() === `Quellcode (MIT)=${repo},Impressum=${IMPRESSUM},Datenschutz=${DATENSCHUTZ}`, links.join());
     {
-      // Auftrag 09: direkt nach „Lizenzen“, selber Tab, rel="noopener", Ziel ≥ 44 px, Kontrast in beiden Schemata
+      // direkt nach „Lizenzen“, selber Tab, rel="noopener", Ziel ≥ 44 px, Kontrast
       const q = await p.$eval(".fuss a.fuss__quellcode", (a) => ({ target: a.getAttribute("target"), rel: a.rel, nach: a.previousElementSibling?.id, h: a.getBoundingClientRect().height }));
       g.pruefe("Fußzeile: „Quellcode (MIT)“ direkt nach „Lizenzen“, selber Tab, rel=\"noopener\", Ziel ≥ 44 px",
         q.target === null && q.rel === "noopener" && q.nach === "lizenzen" && q.h >= 44, JSON.stringify(q));
-      const vorher = await p.evaluate(() => document.documentElement.getAttribute("data-farbschema"));
-      for (const schema of ["dunkel", "hell"]) {
-        const k = await p.evaluate((s) => {
-          document.documentElement.setAttribute("data-farbschema", s);
+      for (const schema of ["hell"]) {
+        const k = await p.evaluate(() => {
           const rgb = (c) => c.match(/[\d.]+/g).slice(0, 3).map(Number);
           const lum = (c) => { const k = c.map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * k[0] + 0.7152 * k[1] + 0.0722 * k[2]; };
           let e = document.querySelector(".fuss__quellcode"), hg = "rgba(0, 0, 0, 0)";
@@ -272,10 +270,9 @@ export async function ausfuehren() {
           while (e && /rgba\(0, 0, 0, 0\)|transparent/.test(hg)) { hg = getComputedStyle(e).backgroundColor; e = e.parentElement; }
           const [a, b] = [lum(rgb(fg)), lum(rgb(hg))].sort((x, y) => y - x);
           return { fg, hg, k: (a + 0.05) / (b + 0.05) };
-        }, schema);
-        g.pruefe(`${schema === "hell" ? "Hell" : "Dunkel"}: „Quellcode (MIT)“ Kontrast ≥ 4,5:1 (${k.fg} auf ${k.hg}: ${k.k.toFixed(2)}:1)`, k.k >= 4.5);
+        });
+        g.pruefe(`„Quellcode (MIT)“ Kontrast ≥ 4,5:1 (${k.fg} auf ${k.hg}: ${k.k.toFixed(2)}:1)`, k.k >= 4.5);
       }
-      await p.evaluate((v) => v === null ? document.documentElement.removeAttribute("data-farbschema") : document.documentElement.setAttribute("data-farbschema", v), vorher);
     }
     g.pruefe("Fußzeile: Hinweis lokale Verarbeitung", /keine Übertragung, kein Tracking/.test(await p.textContent(".fuss")));
     await p.click("#lizenzen > summary");
@@ -288,13 +285,13 @@ export async function ausfuehren() {
       const z = a.querySelector(".dk-marke__zeichen"), svg = z.querySelector("svg"), r = z.getBoundingClientRect();
       return { href: a.getAttribute("href"), text: z.textContent.trim(), name: a.querySelector(".dk-marke__name").textContent,
         svg: svg ? `${svg.getAttribute("viewBox")} ${svg.getAttribute("aria-hidden")} ${svg.getAttribute("focusable")} ${svg.querySelectorAll("rect, circle, path").length}` : null,
-        schloss: !!svg?.querySelector('path[d="M44.5 50 L40 70 H60 L55.5 50 Z"][fill="#e8b98a"]') && !!svg?.querySelector('circle[fill="#e8b98a"]'),
+        schloss: !!svg?.querySelector('path[d="M6.5 11 L13.5 11 L15 22 L5 22 Z"][fill="#ffffff"]') && !!svg?.querySelector('circle[fill="#ffffff"]'),
         hg: getComputedStyle(z).backgroundColor, w: r.width, h: r.height, radius: getComputedStyle(z).borderTopLeftRadius,
         stil: [...z.querySelectorAll("*")].some((e) => e.hasAttribute("style")) };
     });
-    g.pruefe("Kopfleiste: Logo „Schlüsselloch“ (SVG 40×40, Petrol, ohne „TD“ und ohne style-Attribut) und „Dusberger · Werkzeuge“ mit Link auf https://www.dusberger.com/",
-      marke.href === "https://www.dusberger.com/" && marke.text === "" && marke.svg === "0 0 100 100 true false 3" && marke.schloss && !marke.stil &&
-        marke.hg === "rgb(15, 59, 61)" && marke.w === 40 && marke.h === 40 && marke.radius === "10px" && marke.name === "Dusberger · Werkzeuge", JSON.stringify(marke));
+    g.pruefe("Kopfleiste: Logo „Schlüsselloch“ (weiß auf Schieferblau, Kachel 44×44, ohne „TD“ und ohne style-Attribut) und „Dusberger · Tools“ mit Link auf https://www.dusberger.com/",
+      marke.href === "https://www.dusberger.com/" && marke.text === "" && marke.svg === "0 0 20 24 true false 2" && marke.schloss && !marke.stil &&
+        marke.hg === "rgb(31, 58, 95)" && marke.w === 44 && marke.h === 44 && marke.radius === "12px" && marke.name === "Dusberger · Tools", JSON.stringify(marke));
     const favicon = await p.$$eval('link[rel="icon"]', (l) => l.map((x) => x.getAttribute("href")));
     const faviconSvg = readFileSync(join(WEB, "favicon.svg"), "utf8");
     g.pruefe("Favicon „Schlüsselloch“: /favicon.svg und /favicon.ico, kein werkzeugeigenes Favicon mehr",
@@ -313,8 +310,8 @@ export async function ausfuehren() {
     const copy = (await p.textContent(".fuss__copy")).trim();
     g.pruefe("Fußzeile wie die Startseite: „© <Jahr> Thorsten Dusberger“ (Jahr des Builds), Impressum, Datenschutz, Lizenzen; kein „Fragen, Fehler …“-Satz",
       copy === `© ${new Date().getFullYear()} Thorsten Dusberger` && (await p.$("#lizenzen > summary")) !== null && !/Fragen|Fehler oder|kontakt@/.test(fussText), copy);
-    g.pruefe("Lizenzen: auch Inter und Source Serif 4 (SIL OFL 1.1, Lizenztext)",
-      /Inter/.test(liz) && /Source Serif 4/.test(liz) && (liz.match(/SIL OPEN FONT LICENSE Version 1\.1/g) ?? []).length === 2);
+    g.pruefe("Lizenzen: auch Inter, Source Serif 4 und Outfit (SIL OFL 1.1, Lizenztext)",
+      /Inter/.test(liz) && /Source Serif 4/.test(liz) && /Outfit/.test(liz) && (liz.match(/SIL OPEN FONT LICENSE Version 1\.1/g) ?? []).length === 3);
     const schriften = await p.evaluate(async () => {
       await document.fonts.ready;
       const familie = (e) => getComputedStyle(e).fontFamily.split(",")[0].replaceAll('"', "").trim();
@@ -325,17 +322,17 @@ export async function ausfuehren() {
         geladen: [...document.fonts].filter((f) => f.status === "loaded").map((f) => `${f.family.replaceAll('"', "")} ${f.weight}`),
       };
     });
-    g.pruefe("Schriften: Titel und Marke in Source Serif 4 (600), Text und Bedienelemente in Inter, beide geladen",
-      schriften.titel.every((s) => s === "Source Serif 4 600") && schriften.text === "Inter" && schriften.knopf === "Inter" &&
-        schriften.geladen.includes("Source Serif 4 600") && schriften.geladen.some((s) => s.startsWith("Inter ")), JSON.stringify(schriften));
+    g.pruefe("Schriften: Titel in Source Serif 4 (600), Marke der Kopfleiste in Outfit 500, Text und Bedienelemente in Inter, alle geladen",
+      JSON.stringify([...schriften.titel].sort()) === JSON.stringify(["Outfit 500", "Source Serif 4 600"]) && schriften.text === "Inter" && schriften.knopf === "Inter" &&
+        schriften.geladen.includes("Source Serif 4 600") && schriften.geladen.includes("Outfit 500") && schriften.geladen.some((s) => s.startsWith("Inter ")), JSON.stringify(schriften));
     const farbe = await p.evaluate(() => {
       const bg = (s) => getComputedStyle(document.querySelector(s)).backgroundColor;
       return { kopf: bg(".dk-kopf"), fuss: bg(".fuss"), seite: getComputedStyle(document.body).backgroundColor, knopf: bg("label.knopf.primaer"),
         knopfText: getComputedStyle(document.querySelector("label.knopf.primaer")).color, schema: getComputedStyle(document.documentElement).colorScheme };
     });
-    g.pruefe("Farben (Standard dunkel): Kopfleiste #030C0D, Fußzeile Petrol (#0F3B3D), Hauptschaltfläche Kupfer mit Petrol-Schrift, Hintergrund #071A1B, color-scheme „dark“",
-      farbe.kopf === "rgb(3, 12, 13)" && farbe.fuss === "rgb(15, 59, 61)" && farbe.knopf === "rgb(232, 185, 138)" && farbe.knopfText === "rgb(15, 59, 61)" &&
-        farbe.seite === "rgb(7, 26, 27)" && farbe.schema === "dark", JSON.stringify(farbe));
+    g.pruefe("Farben (nur hell): Kopfleiste ohne eigene Fläche, Fußzeile Petrol (#0F3B3D), Hauptschaltfläche Petrol mit weißer Schrift, Hintergrund #F4F6F5, color-scheme „light“",
+      farbe.kopf === "rgba(0, 0, 0, 0)" && farbe.fuss === "rgb(15, 59, 61)" && farbe.knopf === "rgb(15, 59, 61)" && farbe.knopfText === "rgb(255, 255, 255)" &&
+        farbe.seite === "rgb(244, 246, 245)" && farbe.schema === "light", JSON.stringify(farbe));
     // Lizenzen zuklappen: der aufgeklappte, scrollbare Lizenztext wäre sonst selbst das nächste Tab-Ziel
     if (await p.$eval("#lizenzen", (d) => d.open)) await p.click("#lizenzen > summary");
     await p.locator("#lizenzen > summary").focus();
@@ -523,11 +520,11 @@ export async function ausfuehren() {
     g.pruefe("Keine CSP-Verstöße, keine Skriptfehler", v2.length === 0 && csp2.fehler.length === 0, [...v2, ...csp2.fehler].join(" | "));
     await ctx2.close();
 
-    // ---------- Farbschema: Standard dunkel, hell über den Schalter ----------
-    g.abschnitt("Farbschema: Standard dunkel (unabhängig vom System), hell über den Schalter – vollständig und kontrastsicher");
-    const DUNKEL_HG = "rgb(7, 26, 27)", HELL_HG = "rgb(244, 246, 245)";
-    /** Gespeicherte Wahl vor dem ersten Skript setzen (auf about:blank wirft localStorage → abfangen). */
-    const wahlSetzen = (c, wahl) => c.addInitScript((s) => { try { localStorage.setItem("farbschema", s); } catch { /* about:blank */ } }, wahl);
+    // ---------- Nur helles Erscheinungsbild (Auftrag 09) ----------
+    g.abschnitt("Nur helles Erscheinungsbild (unabhängig vom System, auch mit früher gespeichertem „dunkel“) – vollständig und kontrastsicher");
+    const HELL_HG = "rgb(244, 246, 245)";
+    /** Früher gespeicherter Wert des entfallenen Schalters (auf about:blank wirft localStorage → abfangen). */
+    const wahlSetzen = (c, wahl) => c.addInitScript((s) => { try { if (location.protocol.startsWith("http") && !sessionStorage.getItem("gesetzt")) { localStorage.setItem("farbschema", s); sessionStorage.setItem("gesetzt", "1"); } } catch { /* about:blank */ } }, wahl);
     {
       const opfsOrdner = async (pg) => {
         await pg.evaluate(async (bytes) => {
@@ -599,127 +596,49 @@ export async function ausfuehren() {
         await c.close();
         return erg;
       };
-      const ohneWahlHell = await zustaendePruefen("light"), ohneWahlDunkel = await zustaendePruefen("dark");
-      const hell = await zustaendePruefen("dark", "hell"), gewaehltDunkel = await zustaendePruefen("light", "dunkel");
-      const DUNKEL_WERTE = { seite: DUNKEL_HG, kasten: "rgb(12, 43, 45)", text: "rgb(233, 239, 237)", text2: "rgb(168, 188, 184)",
-        kopf: "rgb(3, 12, 13)", fuss: "rgb(15, 59, 61)", knopf: "rgb(232, 185, 138)", knopfText: "rgb(15, 59, 61)", zweit: "rgb(93, 119, 116)",
-        link: "rgb(232, 185, 138)", schema: "dark", thema: "#030c0d" };
-      g.pruefe("Ohne eigene Wahl dunkel – bei hellem UND dunklem System: Seite #071A1B, Flächen #0C2B2D, Text #E9EFED/#A8BCB8, Kopfleiste #030C0D, Fußleiste Petrol, Hauptschaltfläche Kupfer mit Petrol-Schrift, Zweitknopf-Rand #5D7774, Links Kupfer, color-scheme „dark“, theme-color #030C0D",
-        JSON.stringify(ohneWahlHell.werte) === JSON.stringify(DUNKEL_WERTE) && JSON.stringify(ohneWahlDunkel.werte) === JSON.stringify(DUNKEL_WERTE),
-        JSON.stringify([ohneWahlHell.werte, ohneWahlDunkel.werte]));
-      g.pruefe("Wahl „hell“ (bei dunklem System): Werte des hellen Schemas wie bisher (Seite #F4F6F5, Text #1B2423, Kopfleiste #DFE9E6, Hauptschaltfläche Petrol mit weißer Schrift, color-scheme „light“, theme-color #DFE9E6)",
-        JSON.stringify(hell.werte) === JSON.stringify({ seite: HELL_HG, kasten: "rgb(255, 255, 255)", text: "rgb(27, 36, 35)", text2: "rgb(85, 98, 95)",
-          kopf: "rgb(223, 233, 230)", fuss: "rgb(15, 59, 61)", knopf: "rgb(15, 59, 61)", knopfText: "rgb(255, 255, 255)", zweit: "rgb(213, 222, 219)",
-          link: "rgb(15, 59, 61)", schema: "light", thema: "#dfe9e6" }), JSON.stringify(hell.werte));
-      // Menüs der Kopfleiste sind in beiden Schemata dunkel (gewollt) – gezählt wird nur die Seite selbst
-      const seitenFarben = hell.farben.filter((f) => !f.startsWith("menue:"));
-      const abweichend = ohneWahlHell.farben.filter((f, i) => !f.startsWith("menue:") && f !== hell.farben[i]).length;
-      g.pruefe(`Hell und Dunkel unterscheiden sich deutlich (${abweichend} von ${seitenFarben.length} Elementen außerhalb der stets dunklen Menüs anders)`,
-        ohneWahlHell.farben.length === hell.farben.length && seitenFarben.length > 100 && abweichend > seitenFarben.length / 2, `${abweichend} abweichend`);
-      g.pruefe("System ohne Einfluss: ohne Wahl bei hellem und dunklem System sowie Wahl „dunkel“ ergeben genau dieselben Farben",
-        JSON.stringify(ohneWahlHell.farben) === JSON.stringify(ohneWahlDunkel.farben) && JSON.stringify(gewaehltDunkel.farben) === JSON.stringify(ohneWahlDunkel.farben) &&
-          JSON.stringify(gewaehltDunkel.werte) === JSON.stringify(DUNKEL_WERTE));
-      g.pruefe("Dunkles Schema: keine hellen Flächen übrig (außer Seitenvorschauen, Hauptschaltfläche, aktivem Reiter, Schalter, Menüknöpfen)",
-        ohneWahlHell.hell.length === 0 && ohneWahlDunkel.hell.length === 0, [...new Set([...ohneWahlHell.hell, ...ohneWahlDunkel.hell])].join(", "));
-      g.pruefe(`Hell: Kontrast aller sichtbaren Texte ≥ 4,5:1 (große Schrift 3:1) in ${hell.zustaende} Zuständen inkl. Menüs (${hell.anzahl} Prüfungen, kleinster Wert ${hell.minimum}:1)`,
-        hell.maengel.length === 0 && hell.anzahl > 100, hell.maengel.join(" | "));
-      g.pruefe(`Dunkel: Kontrast aller sichtbaren Texte ≥ 4,5:1 (große Schrift 3:1) in ${ohneWahlDunkel.zustaende} Zuständen inkl. Menüs (${ohneWahlDunkel.anzahl} Prüfungen, kleinster Wert ${Math.min(ohneWahlHell.minimum, ohneWahlDunkel.minimum)}:1)`,
-        [...ohneWahlHell.maengel, ...ohneWahlDunkel.maengel, ...gewaehltDunkel.maengel].length === 0 && ohneWahlDunkel.anzahl > 100,
-        [...new Set([...ohneWahlHell.maengel, ...ohneWahlDunkel.maengel, ...gewaehltDunkel.maengel])].join(" | "));
-      const alleCsp = [...ohneWahlHell.csp, ...ohneWahlDunkel.csp, ...hell.csp, ...gewaehltDunkel.csp];
-      g.pruefe("Farbschema: keine CSP-Verstöße, keine Skriptfehler", alleCsp.length === 0, alleCsp.join(" | "));
+      const hellSystem = await zustaendePruefen("light"), dunkelSystem = await zustaendePruefen("dark"), altDunkel = await zustaendePruefen("dark", "dunkel");
+      const HELL_WERTE = { seite: HELL_HG, kasten: "rgb(255, 255, 255)", text: "rgb(27, 36, 35)", text2: "rgb(85, 98, 95)",
+        kopf: "rgba(0, 0, 0, 0)", fuss: "rgb(15, 59, 61)", knopf: "rgb(15, 59, 61)", knopfText: "rgb(255, 255, 255)", zweit: "rgb(213, 222, 219)",
+        link: "rgb(15, 59, 61)", schema: "light", thema: "#f2f3f2" };
+      g.pruefe("Bei hellem UND dunklem System hell: Seite #F4F6F5, Flächen weiß, Text #1B2423/#55625F, Kopfleiste ohne eigene Fläche, Fußleiste Petrol, Hauptschaltfläche Petrol mit weißer Schrift, color-scheme „light“, theme-color #F2F3F2",
+        JSON.stringify(hellSystem.werte) === JSON.stringify(HELL_WERTE) && JSON.stringify(dunkelSystem.werte) === JSON.stringify(HELL_WERTE),
+        JSON.stringify([hellSystem.werte, dunkelSystem.werte]));
+      g.pruefe("System und früher gespeichertes „dunkel“ ohne Einfluss: überall genau dieselben Farben",
+        JSON.stringify(hellSystem.farben) === JSON.stringify(dunkelSystem.farben) && JSON.stringify(altDunkel.farben) === JSON.stringify(dunkelSystem.farben) &&
+          JSON.stringify(altDunkel.werte) === JSON.stringify(HELL_WERTE) && hellSystem.farben.length > 100);
+      g.pruefe(`Kontrast aller sichtbaren Texte ≥ 4,5:1 (große Schrift 3:1) in ${hellSystem.zustaende} Zuständen inkl. Menüs (${hellSystem.anzahl} Prüfungen, kleinster Wert ${Math.min(hellSystem.minimum, dunkelSystem.minimum)}:1)`,
+        [...hellSystem.maengel, ...dunkelSystem.maengel, ...altDunkel.maengel].length === 0 && hellSystem.anzahl > 100,
+        [...new Set([...hellSystem.maengel, ...dunkelSystem.maengel, ...altDunkel.maengel])].join(" | "));
+      const alleCsp = [...hellSystem.csp, ...dunkelSystem.csp, ...altDunkel.csp];
+      g.pruefe("Erscheinungsbild: keine CSP-Verstöße, keine Skriptfehler", alleCsp.length === 0, alleCsp.join(" | "));
     }
 
-    g.abschnitt("Hell/Dunkel-Schalter der Kopfleiste (localStorage, aria-pressed, theme-color, ohne JavaScript dunkel)");
+    g.abschnitt("Kein Hell/Dunkel-Schalter mehr: früherer Wert wird gelöscht, kein farbschema.js, ohne JavaScript hell");
     {
-      const zustand = (pg) => pg.evaluate(() => ({
-        attr: document.documentElement.getAttribute("data-farbschema"),
-        gespeichert: localStorage.getItem("farbschema"),
-        dunkel: document.querySelector('.dk-kopf [data-farbschema-wahl="dunkel"]').getAttribute("aria-pressed"),
-        hell: document.querySelector('.dk-kopf [data-farbschema-wahl="hell"]').getAttribute("aria-pressed"),
-        seite: getComputedStyle(document.body).backgroundColor,
-        thema: document.querySelector('meta[name="theme-color"]').content,
-      }));
       for (const system of ["light", "dark"]) {
         const c = await browser.newContext({ colorScheme: system, viewport: { width: 1280, height: 900 }, serviceWorkers: "block" });
         c.on("request", (r) => { const u = r.url(); if (/^https?:/.test(u) && !u.startsWith(start)) fremd.push(u); });
+        await wahlSetzen(c, "dunkel");
         const pg = await c.newPage();
         await pg.goto(start);
-        if (system === "light") {
-          const aufbau = await pg.evaluate(() => {
-            const gr = document.querySelector(".dk-kopf .dk-schalter");
-            const k = [...gr.querySelectorAll("button")];
-            return { rolle: gr.getAttribute("role"), label: gr.getAttribute("aria-label"), sichtbar: gr.checkVisibility(),
-              knoepfe: k.map((b) => `${b.type}:${b.getAttribute("aria-label")}:${Math.round(b.getBoundingClientRect().width)}x${Math.round(b.getBoundingClientRect().height)}:${b.querySelector("svg") ? "svg" : "-"}`),
-              rechts: gr.getBoundingClientRect().right > document.querySelector(".dk-marke").getBoundingClientRect().right + 200 };
-          });
-          g.pruefe("Gruppe role=group „Darstellung“ rechts in der Kopfleiste mit zwei Knöpfen „Dunkel“ und „Hell“ (Symbol, ≥ 44×44 px)",
-            aufbau.rolle === "group" && aufbau.label === "Darstellung" && aufbau.sichtbar && aufbau.rechts && aufbau.knoepfe.length === 2 &&
-              aufbau.knoepfe.every((t, i) => { const [typ, name, mass, svg] = t.split(":"); const [w, h] = mass.split("x").map(Number); return typ === "button" && name === ["Dunkel", "Hell"][i] && w >= 44 && h >= 44 && svg === "svg"; }),
-            JSON.stringify(aufbau));
-        }
-        const z0 = await zustand(pg);
-        g.pruefe(`System „${system}“ ohne Wahl: dunkel, „Dunkel“ gedrückt, nichts gespeichert, kein Attribut, theme-color #030C0D`,
-          z0.dunkel === "true" && z0.hell === "false" && z0.gespeichert === null && z0.attr === null && z0.seite === DUNKEL_HG && z0.thema === "#030c0d", JSON.stringify(z0));
-        await pg.click('.dk-kopf [data-farbschema-wahl="hell"]');
-        const z1 = await zustand(pg);
-        g.pruefe(`System „${system}“: Klick auf „Hell“ – sofort hell, data-farbschema und localStorage „hell“, aria-pressed und theme-color (#DFE9E6) nachgeführt`,
-          z1.attr === "hell" && z1.gespeichert === "hell" && z1.hell === "true" && z1.dunkel === "false" && z1.seite === HELL_HG && z1.thema === "#dfe9e6", JSON.stringify(z1));
-        await pg.reload();
-        const z2 = await zustand(pg);
-        g.pruefe(`System „${system}“: nach Neuladen bleibt „hell“`, z2.attr === "hell" && z2.hell === "true" && z2.seite === HELL_HG, JSON.stringify(z2));
-        await pg.locator('.dk-kopf [data-farbschema-wahl="dunkel"]').focus();
-        await pg.keyboard.press("Enter");
-        const z3 = await zustand(pg);
-        g.pruefe(`System „${system}“: „Dunkel“ per Tastatur (Enter) – dunkel und gespeichert`, z3.attr === "dunkel" && z3.gespeichert === "dunkel" && z3.dunkel === "true" && z3.seite === DUNKEL_HG, JSON.stringify(z3));
-        g.pruefe(`System „${system}“: keine Cookies`, (await c.cookies()).length === 0 && (await pg.evaluate(() => document.cookie)) === "");
+        const z = await pg.evaluate(() => ({ attr: document.documentElement.getAttribute("data-farbschema"), gespeichert: localStorage.getItem("farbschema"),
+          schalter: document.querySelectorAll("[data-farbschema-wahl], .dk-schalter").length, seite: getComputedStyle(document.body).backgroundColor,
+          thema: document.querySelector('meta[name="theme-color"]').content }));
+        g.pruefe(`System „${system}“, früher „dunkel“ gespeichert: hell, kein Schalter, kein Attribut, Wert gelöscht, theme-color #F2F3F2, keine Cookies`,
+          z.attr === null && z.gespeichert === null && z.schalter === 0 && z.seite === HELL_HG && z.thema === "#f2f3f2" && (await c.cookies()).length === 0 && (await pg.evaluate(() => document.cookie)) === "", JSON.stringify(z));
         await c.close();
       }
-      const c3 = await browser.newContext({ javaScriptEnabled: false, colorScheme: "light", viewport: { width: 1280, height: 900 }, serviceWorkers: "block" });
+      const kopf = readFileSync(join(WEB, "index.html"), "utf8").split("</head>")[0];
+      g.pruefe("Kein farbschema.js mehr (weder im <head> noch in web/public)", !/farbschema/.test(kopf) && !existsSync(join(PROJEKT, "web", "public", "farbschema.js")));
+      const c3 = await browser.newContext({ javaScriptEnabled: false, colorScheme: "dark", viewport: { width: 1280, height: 900 }, serviceWorkers: "block" });
       const pg3 = await c3.newPage();
       await pg3.goto(start);
       const o = await pg3.evaluate(() => ({ hg: getComputedStyle(document.body).backgroundColor,
         knoepfe: [...document.querySelectorAll("#werkzeuge-knopf, #menue-knopf, [data-farbschema-wahl]")].filter((e) => e.getClientRects().length).length,
         links: [...document.querySelectorAll(".dk-kopf__nav > a")].filter((e) => e.getClientRects().length).map((a) => a.getAttribute("href")) }));
-      g.pruefe("Ohne JavaScript: dunkles Standardschema (bei hellem System), Navigation als sichtbare Links, keine wirkungslosen Knöpfe",
-        o.hg === DUNKEL_HG && o.knoepfe === 0 && JSON.stringify(o.links) === JSON.stringify(["https://www.dusberger.com/#werkzeuge", "https://www.dusberger.com/#ueber", "https://www.dusberger.com/#kontakt"]), JSON.stringify(o));
+      g.pruefe("Ohne JavaScript: hell (auch bei dunklem System), Navigation als sichtbare Links (inkl. Quellcode), keine wirkungslosen Knöpfe",
+        o.hg === HELL_HG && o.knoepfe === 0 && JSON.stringify(o.links) === JSON.stringify(["https://www.dusberger.com/#werkzeuge", "https://github.com/TDusberger/pdf-zu-bild", "https://www.dusberger.com/#ueber", "https://www.dusberger.com/#kontakt"]), JSON.stringify(o));
       await c3.close();
-    }
-
-    g.abschnitt("Kein Aufblitzen: gespeicherte Wahl greift vor dem ersten Zeichnen");
-    {
-      const kopf = readFileSync(join(WEB, "index.html"), "utf8").split("</head>")[0];
-      const skript = kopf.indexOf('<script src="/farbschema.js"></script>'), css = kopf.indexOf('<link rel="stylesheet"');
-      g.pruefe("/farbschema.js steht als normales Skript (nicht async/defer/module) im <head> vor dem Stylesheet und ist byte-gleich mit src/gemeinsam/kopf/farbschema.js",
-        skript > 0 && css > skript && !/farbschema\.js"[^>]*(async|defer|type=)/.test(kopf) &&
-          readFileSync(join(WEB, "farbschema.js"), "utf8") === readFileSync(join(PROJEKT, "src", "gemeinsam", "kopf", "farbschema.js"), "utf8"), `Skript ${skript}, CSS ${css}`);
-      {
-        // Gespeichertes „hell“ (gegen den dunklen Standard): schon gesetzt, sobald das Stylesheet im DOM auftaucht
-        const c = await browser.newContext({ colorScheme: "dark", serviceWorkers: "block" });
-        await c.addInitScript(() => {
-          try { localStorage.setItem("farbschema", "hell"); } catch { /* about:blank */ }
-          window.__frueh = [];
-          new MutationObserver(() => {
-            if (!window.__frueh.length && document.querySelector('link[rel="stylesheet"]')) window.__frueh.push(document.documentElement.getAttribute("data-farbschema"));
-          }).observe(document, { childList: true, subtree: true });
-        });
-        const pg = await c.newPage();
-        await pg.goto(start);
-        const frueh = await pg.evaluate(() => [window.__frueh[0], getComputedStyle(document.body).backgroundColor]);
-        g.pruefe("Gespeichertes „hell“ ist gesetzt, bevor das Stylesheet eingelesen wird; die Seite ist hell", frueh[0] === "hell" && frueh[1] === HELL_HG, JSON.stringify(frueh));
-        await c.close();
-      }
-      {
-        const c = await browser.newContext({ colorScheme: "dark", serviceWorkers: "block" });
-        await wahlSetzen(c, "hell");
-        // Das App-Skript wird blockiert: die Farbe darf nur von /farbschema.js kommen
-        await c.route(/\/assets\/index-[\w-]+\.js$/, (r) => r.abort());
-        const pg = await c.newPage();
-        await pg.goto(start, { waitUntil: "domcontentloaded" });
-        const frueh = await pg.evaluate(() => ({ attr: document.documentElement.getAttribute("data-farbschema"), seite: getComputedStyle(document.body).backgroundColor }));
-        g.pruefe("Mit gespeichertem „hell“ ist die Seite schon ohne App-Skript hell (bei dunklem System)", frueh.attr === "hell" && frueh.seite === HELL_HG, JSON.stringify(frueh));
-        await c.close();
-      }
     }
 
     // ---------- Gemeinsame Kopfleiste: Aufklappmenü und Vollbild-Menü ----------
@@ -736,13 +655,13 @@ export async function ausfuehren() {
         marke: document.querySelector(".dk-marke").getAttribute("href"),
         links: [...document.querySelectorAll(".dk-kopf__nav > a")].filter((a) => a.getClientRects().length).map((a) => [a.textContent.trim(), a.getAttribute("href")]),
         knopf: document.getElementById("werkzeuge-knopf").textContent.trim(),
-        sprache: document.querySelectorAll(".dk-sprachwahl, .dk-vollmenue__sprache, [hreflang]").length,
+        sprache: document.querySelectorAll(".dk-segment, .dk-sprachwahl, [hreflang]").length,
         szene: document.querySelectorAll(".dk-kopf--szene, .szene").length,
         h1: document.querySelector("main h1, .kopf h1")?.textContent,
       }));
-      g.pruefe("Logo → https://www.dusberger.com/, „Werkzeuge“-Knopf, „Über mich“ → https://www.dusberger.com/#ueber, „Kontakt“ → https://www.dusberger.com/#kontakt; keine Sprachwahl, keine Nachtszene; h1 „PDF zu Bild“ im Inhalt",
+      g.pruefe("Logo → https://www.dusberger.com/, „Werkzeuge“-Knopf, „Quellcode“ → eigenes Repository, „Über mich“ → https://www.dusberger.com/#ueber, „Kontakt“ → https://www.dusberger.com/#kontakt; keine Sprachwahl; h1 „PDF zu Bild“ im Inhalt",
         nav.marke === "https://www.dusberger.com/" && nav.knopf === "Werkzeuge" && nav.sprache === 0 && nav.szene === 0 && nav.h1 === "PDF zu Bild" &&
-          JSON.stringify(nav.links) === JSON.stringify([["Über mich", "https://www.dusberger.com/#ueber"], ["Kontakt", "https://www.dusberger.com/#kontakt"]]), JSON.stringify(nav));
+          JSON.stringify(nav.links) === JSON.stringify([["Quellcode", "https://github.com/TDusberger/pdf-zu-bild"], ["Über mich", "https://www.dusberger.com/#ueber"], ["Kontakt", "https://www.dusberger.com/#kontakt"]]), JSON.stringify(nav));
       const auf = () => pg.evaluate(() => ({ expanded: document.getElementById("werkzeuge-knopf").getAttribute("aria-expanded"), hidden: document.getElementById("werkzeuge-menue").hidden,
         fokus: document.activeElement?.id || document.activeElement?.textContent?.trim().slice(0, 30) }));
       let z = await auf();
@@ -784,19 +703,15 @@ export async function ausfuehren() {
       const dialog = await pg.$eval("#vollmenue", (d) => ({ rolle: d.getAttribute("role"), modal: d.getAttribute("aria-modal"),
         voll: d.getBoundingClientRect().width === innerWidth && d.getBoundingClientRect().height === innerHeight,
         haupt: [...d.querySelectorAll(".dk-vollmenue__haupt a")].map((a) => [a.textContent, a.getAttribute("href")]),
-        sprache: d.querySelectorAll(".dk-vollmenue__sprache").length,
-        schema: [...d.querySelectorAll("[data-farbschema-wahl]")].filter((b) => b.getClientRects().length).map((b) => b.dataset.farbschemaWahl),
+        sprache: d.querySelectorAll(".dk-segment").length, hg: getComputedStyle(d).backgroundColor,
+        schema: d.querySelectorAll("[data-farbschema-wahl]").length,
         kategorien: d.querySelectorAll(".dk-menue__kategorie").length,
         aktuell: [...d.querySelectorAll('[aria-current="page"]')].map((a) => a.getAttribute("href")) }));
-      g.pruefe("„Menü“ öffnet das Vollbild-Menü (role=dialog, aria-modal, Fokus auf „Schließen“, Seite scrollt nicht): Start, Werkzeuge, Über mich, Kontakt (auf www.dusberger.com), 6 Kategorien, PDF zu Bild aktuell, Hell/Dunkel, keine Sprachwahl",
+      g.pruefe("„Menü“ öffnet das helle Vollbild-Menü (role=dialog, aria-modal, Fokus auf „Schließen“, Seite scrollt nicht): Start, Werkzeuge, Quellcode, Über mich, Kontakt, 6 Kategorien, PDF zu Bild aktuell, kein Hell/Dunkel, keine Sprachwahl",
         m.expanded === "true" && !m.hidden && m.fokus === "Schließen" && m.scroll === "hidden" && dialog.rolle === "dialog" && dialog.modal === "true" && dialog.voll &&
-          JSON.stringify(dialog.haupt) === JSON.stringify([["Start", "https://www.dusberger.com/"], ["Werkzeuge", "https://www.dusberger.com/#werkzeuge"], ["Über mich", "https://www.dusberger.com/#ueber"], ["Kontakt", "https://www.dusberger.com/#kontakt"]]) &&
-          dialog.sprache === 0 && JSON.stringify(dialog.schema) === JSON.stringify(["dunkel", "hell"]) && dialog.kategorien === 6 && JSON.stringify(dialog.aktuell) === JSON.stringify(["https://pdf.dusberger.com"]),
+          JSON.stringify(dialog.haupt) === JSON.stringify([["Start", "https://www.dusberger.com/"], ["Werkzeuge", "https://www.dusberger.com/#werkzeuge"], ["Quellcode", "https://github.com/TDusberger/pdf-zu-bild"], ["Über mich", "https://www.dusberger.com/#ueber"], ["Kontakt", "https://www.dusberger.com/#kontakt"]]) &&
+          dialog.sprache === 0 && dialog.schema === 0 && dialog.hg === "rgb(242, 243, 242)" && dialog.kategorien === 6 && JSON.stringify(dialog.aktuell) === JSON.stringify(["https://pdf.dusberger.com"]),
         JSON.stringify({ m, dialog }));
-      await pg.click('#vollmenue [data-farbschema-wahl="hell"]');
-      const imMenue = await pg.evaluate(() => [document.documentElement.dataset.farbschema, localStorage.getItem("farbschema"), document.querySelector('#vollmenue [data-farbschema-wahl="hell"]').getAttribute("aria-pressed")]);
-      g.pruefe("Hell/Dunkel im Vollbild-Menü schaltet und speichert", JSON.stringify(imMenue) === JSON.stringify(["hell", "hell", "true"]), JSON.stringify(imMenue));
-      await pg.click('#vollmenue [data-farbschema-wahl="dunkel"]');
       await pg.focus("#vollmenue [data-menue-zu]");
       const fokusFolge = [];
       for (let i = 0; i < 30; i++) { await pg.keyboard.press("Tab"); fokusFolge.push(await pg.evaluate(() => !!document.activeElement?.closest("#vollmenue"))); }

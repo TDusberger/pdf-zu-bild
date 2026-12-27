@@ -41,15 +41,13 @@ export interface Htmltexte {
 
 export const HTML: Htmltexte = {
   // Pfade relativ zur Seite (base = /, Subdomain pdf.dusberger.com); Dateien liegen in web/public
-  // Farben und Schriften wie www.dusberger.com (Petrol & Kupfer; Standard dunkel, hell über den Schalter);
-  // die Gestaltung dazu steht in src/web.css und wird nur von plattform-web.ts geladen.
-  // /farbschema.js (web/public, byte-gleich mit src/gemeinsam/kopf/farbschema.js) setzt die gespeicherte
-  // Wahl synchron vor dem CSS – kein Aufblitzen. theme-color: dunkler Standard, der Schalter passt sie an.
+  // Eigene Farben (Petrol & Kupfer), Schriften wie www.dusberger.com; nur helles Erscheinungsbild (seit
+  // Auftrag 09 der Startseite kein Dunkelmodus, kein farbschema.js). Die Gestaltung steht in src/web.css
+  // und wird nur von plattform-web.ts geladen. theme-color: Seitengrund der gemeinsamen Kopfleiste.
   // Favicon „Schlüsselloch“ wie www.dusberger.com; die App-Icons (Manifest) bleiben werkzeugeigen.
   kopfZusatz: `<meta name="description" content="PDF-Seiten als Bilder kopieren oder speichern – die Verarbeitung erfolgt vollständig im Browser." />
-  <meta name="color-scheme" content="light dark" />
-  <meta name="theme-color" content="#030c0d" />
-  <script src="/farbschema.js"></script>
+  <meta name="color-scheme" content="light" />
+  <meta name="theme-color" content="#f2f3f2" />
   <link rel="preload" href="/src/fonts/inter-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="preload" href="/src/fonts/source-serif-4-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="manifest" href="./manifest.webmanifest" />
@@ -83,7 +81,7 @@ export const HTML: Htmltexte = {
   favAendernTitel: "Bitte einen eigenen Unterordner wählen, z. B. Dokumente\\Vorlagen.",
   favUnterordner: "Bitte einen eigenen Unterordner wählen, z.&nbsp;B. <b>Dokumente\\Vorlagen</b> – Hauptordner wie <i>Dokumente</i> lässt der Browser nicht zu.",
   // Fußzeile wie www.dusberger.com (© Jahr, Impressum, Datenschutz) plus Lizenzen und der eigene Satz zur
-  // lokalen Verarbeitung. {{jahr}}, {{lizenztext}}, {{lizenzInter}}, {{lizenzSourceSerif}} und {{quellcode}}
+  // lokalen Verarbeitung. {{jahr}}, {{lizenztext}}, {{lizenzInter}}, {{lizenzSourceSerif}}, {{lizenzOutfit}} und {{quellcode}}
   // (Link „Quellcode (MIT)“, Adresse aus dem Kopf-Modul apps.ts) setzt der Build ein (vite.config.ts).
   fuss: `<footer class="fuss fuss-web">
     <div class="fuss__innen">
@@ -100,6 +98,8 @@ export const HTML: Htmltexte = {
               <pre class="lizenztext">{{lizenzInter}}</pre></li>
             <li><p><b>Source Serif 4</b> (Schrift, lokal mitgeliefert) – SIL Open Font License 1.1</p>
               <pre class="lizenztext">{{lizenzSourceSerif}}</pre></li>
+            <li><p><b>Outfit</b> (Schrift der Marke in der Kopfleiste, lokal mitgeliefert) – SIL Open Font License 1.1</p>
+              <pre class="lizenztext">{{lizenzOutfit}}</pre></li>
           </ul>
           <p>Weitere Abhängigkeiten sind im ausgelieferten Code nicht enthalten.</p>
         </details>

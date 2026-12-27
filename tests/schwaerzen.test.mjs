@@ -20,15 +20,14 @@ export async function ausfuehren() {
   const hand = { voll: handPdf(false), nur: handPdf(true) };
   const befunde = { fremd: [], fehler: [] };
 
-  async function kontext(opt = {}, schema = "dunkel", in_ = browser) {
+  async function kontext(opt = {}, schema = "hell", in_ = browser) {
     const ctx = await in_.newContext({ acceptDownloads: true, reducedMotion: "reduce", viewport: { width: 1280, height: 900 }, serviceWorkers: "block", ...opt });
     ctx.setDefaultTimeout(15000);
     ctx.on("request", (r) => { const u = r.url(); if (/^https?:/.test(u) && !u.startsWith(server.url)) befunde.fremd.push(u); });
-    await ctx.addInitScript((hell) => {
-      if (hell) try { localStorage.setItem("farbschema", "hell"); } catch { /* about:blank */ }
+    await ctx.addInitScript(() => {
       delete window.showDirectoryPicker; // „Alle Seiten speichern“ über Einzel-Downloads
       document.addEventListener("securitypolicyviolation", (e) => console.error(`CSP-Verstoß: ${e.violatedDirective} ${e.blockedURI}`));
-    }, schema === "hell");
+    });
     const p = await ctx.newPage();
     const fehler = [];
     p.on("console", (m) => { if (m.type() === "error") fehler.push(m.text()); });
@@ -707,7 +706,7 @@ export async function ausfuehren() {
     // Höchstens fünf Abschnitte zugleich, damit der Rechner nicht überlastet und nichts nur aus Zeitnot scheitert
     await Promise.all([lauf("Druck-PDF", druck), lauf("Sonderfälle", sonderfaelle), lauf("Schalten", schalten), lauf("Von Hand", vonHand), lauf("Arztbrief", arztbrief)]);
     await Promise.all([
-      ...["dunkel", "hell"].flatMap((s) => [375, 1280].map((b) => lauf(`Bedienung ${s} ${b}`, () => bedienung(s, b)))),
+      ...["hell"].flatMap((s) => [375, 1280].map((b) => lauf(`Bedienung ${s} ${b}`, () => bedienung(s, b)))),
       lauf("Nachladen", nachladen),
     ]);
     await Promise.all([lauf("Fehlerfall", fehlerfall), lauf("Unterbrechen", unterbrechen), lauf("Ränder", raender), lauf("Lebenslauf", lebenslauf), lauf("Ohne Funde", ohneFunde), lauf("Warnung", warnung)]);

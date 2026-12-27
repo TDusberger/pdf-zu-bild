@@ -10,7 +10,7 @@ import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 // Wird nach style.css geladen (main.ts importiert style.css vor „#plattform“) und überschreibt sie.
 // web.css bindet auch kopf.css der gemeinsamen Kopfleiste ein.
 import "./web.css";
-// Verhalten der gemeinsamen Kopfleiste (Menüs, Hell/Dunkel) – Kopie aus ../dusberger-com, nicht ändern
+// Verhalten der gemeinsamen Kopfleiste (Menüs, mitlaufende Leiste) – Kopie aus ../dusberger-com, nicht ändern
 import { kopfStarten } from "./gemeinsam/kopf/kopf-verhalten.ts";
 
 export function workerErzeugen(): Worker {

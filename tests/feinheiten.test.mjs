@@ -26,7 +26,8 @@ async function langePdfErzeugen(browser) {
 
 /** rgb(a)-Text → [r, g, b, a] */
 const rgba = (s) => { const z = s.match(/[\d.]+/g).map(Number); return [z[0], z[1], z[2], z[3] ?? 1]; };
-const grauNeutral = (s) => { const [r, g, b] = rgba(s); return Math.max(r, g, b) - Math.min(r, g, b) <= 6; };
+const NEBEN = "rgb(93, 101, 116)"; // Nebentext #5D6574 (helle Kopfleiste, Auftrag 09)
+const grauNeutral = (s) => s === NEBEN;
 const leuchtdichte = ([r, g, b]) => {
   const k = [r, g, b].map((v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
   return 0.2126 * k[0] + 0.7152 * k[1] + 0.0722 * k[2];
@@ -68,7 +69,6 @@ export async function ausfuehren() {
       p.on("console", (m) => { if (m.type() === "error") befund.fehler.push(m.text()); });
       p.on("pageerror", (e) => befund.fehler.push(e.message));
     });
-    if (schema === "hell") await ctx.addInitScript(() => { try { localStorage.setItem("farbschema", "hell"); } catch { /* about:blank */ } });
     return { ctx, befund };
   }
   const befundOk = (b) => !b.fremd.length && !b.fehler.length;
@@ -82,7 +82,7 @@ export async function ausfuehren() {
   try {
     // ---------- 1. Aufklappmenü deckend ----------
     g.abschnitt("Aufklappmenü vollständig deckend (nichts scheint durch)");
-    for (const schema of ["dunkel", "hell"]) {
+    for (const schema of ["hell"]) {
       const { ctx, befund } = await kontext(schema, { viewport: { width: 1920, height: 950 } });
       const p = await ctx.newPage();
       await p.goto(start);
@@ -97,7 +97,7 @@ export async function ausfuehren() {
       });
       g.pruefe(`${schema}: Hintergrund des Aufklappmenüs mit Alpha = 1 (${m.hg}), Deckkraft 1, Menü liegt über der Seitenüberschrift`,
         rgba(m.hg)[3] === 1 && m.deckkraft === "1" && m.ueberH1, JSON.stringify(m));
-      if (schema === "dunkel") await p.screenshot({ path: join(TMP, "a08-pdf-zu-bild-1920x950-menue.png") });
+      if (schema === "hell") await p.screenshot({ path: join(TMP, "a08-pdf-zu-bild-1920x950-menue.png") });
       g.pruefe(`${schema}: Menü – keine CSP-Verstöße, Skriptfehler oder fremden Anfragen`, befundOk(befund), befundText(befund));
       await ctx.close();
     }
@@ -105,7 +105,7 @@ export async function ausfuehren() {
     // ---------- 2. Fußzeile am unteren Fensterrand ----------
     g.abschnitt("Fußzeile: bei kurzem Inhalt am unteren Fensterrand, bei langem darunter (Seitenende)");
     {
-      const { ctx, befund } = await kontext("dunkel", { viewport: { width: 1920, height: 950 } });
+      const { ctx, befund } = await kontext("hell", { viewport: { width: 1920, height: 950 } });
       const p = await ctx.newPage();
       const kurz = [], langFaelle = [];
       for (const [w, h] of [[1920, 950], [390, 844]]) {
@@ -138,7 +138,7 @@ export async function ausfuehren() {
 
     // Bündig in beiden Schemata. 375 px mit hohem Fenster: Der Inhalt ohne PDF ist dort gut 900 px hoch,
     // in üblichen Handyhöhen wäre es kein kurzer Inhalt.
-    for (const schema of ["dunkel", "hell"]) {
+    for (const schema of ["hell"]) {
       const { ctx, befund } = await kontext(schema);
       const p = await ctx.newPage();
       for (const [w, h] of [[375, 1600], [1280, 900], [1920, 1080]]) {
@@ -150,7 +150,7 @@ export async function ausfuehren() {
           const r = (q) => { const b = document.querySelector(q).getBoundingClientRect(); return { oben: b.top, unten: b.bottom, hoehe: b.height }; };
           const main = document.querySelector("main");
           const inhaltEnde = Math.max(...[...main.children].filter((e) => e.getClientRects().length).map((e) => e.getBoundingClientRect().bottom));
-          return { schema: document.documentElement.dataset.farbschema === "hell" ? "hell" : "dunkel", vh: innerHeight, seite: document.documentElement.scrollHeight,
+          return { schema: "hell", vh: innerHeight, seite: document.documentElement.scrollHeight,
             inhaltEnde, html: r("html"), body: r("body"), leiste: r(".dk-kopf"), main: r("main"), fuss: r(".fuss") };
         });
         // Freier Platz über der Fußzeile belegt, dass der Inhalt wirklich kurz ist (nicht zufällig passend)
@@ -164,7 +164,7 @@ export async function ausfuehren() {
     // ---------- 3. Name auf dem Handy ----------
     g.abschnitt("Name in der Kopfleiste: unter 430 px nur „Dusberger“, nichts abgeschnitten, eine Zeile mit „Menü“");
     {
-      const { ctx } = await kontext("dunkel", { viewport: { width: 390, height: 844 } });
+      const { ctx } = await kontext("hell", { viewport: { width: 390, height: 844 } });
       const p = await ctx.newPage();
       await p.goto(start);
       await p.evaluate(() => document.fonts.ready);
@@ -182,14 +182,14 @@ export async function ausfuehren() {
         const zusatzSoll = w >= 430;
         g.pruefe(`${w} px: ${zusatzSoll ? "ganzer Name" : "nur „Dusberger“"} sichtbar, kein Abschneiden, keine Auslassungspunkte, eine Zeile mit „Menü“; Linkname vollständig`,
           !m.abgeschnitten && m.punkte !== "ellipsis" && m.zusatzSichtbar === zusatzSoll && m.zusatzAnzeige !== "none" && m.zusatzVis !== "hidden" &&
-            m.eineZeile && m.rechts <= m.vw && m.scroll <= 0 && m.linkname === "Dusberger · Werkzeuge", JSON.stringify(m));
+            m.eineZeile && m.rechts <= m.vw && m.scroll <= 0 && m.linkname === "Dusberger · Tools", JSON.stringify(m));
       }
       await ctx.close();
     }
 
     // ---------- 5. Geplante Werkzeuge neutral grau ----------
-    g.abschnitt("Geplante Werkzeuge: neutrales Grau, kleiner als fertige, „Bald“ als Etikett, kein Link, kein Hover");
-    for (const schema of ["dunkel", "hell"]) {
+    g.abschnitt("Geplante Werkzeuge: Nebentext-Grau, kleiner als fertige, „In Arbeit“ als Etikett, kein Link, kein Hover");
+    for (const schema of ["hell"]) {
       const { ctx } = await kontext(schema, { viewport: { width: 1920, height: 950 } });
       const p = await ctx.newPage();
       const anzahl = [];
@@ -210,10 +210,10 @@ export async function ausfuehren() {
         }, wurzel);
         anzahl.push(m.bald.length);
         const b0 = m.bald[0];
-        g.pruefe(`${schema} ${art}: ${m.bald.length} geplante Einträge neutral grau (max − min ≤ 6), normales Gewicht, kleiner (${b0?.schrift} px) als fertige (${Math.min(...m.live)} px)`,
+        g.pruefe(`${schema} ${art}: ${m.bald.length} geplante Einträge im Nebentext-Grau #5D6574, normales Gewicht, kleiner (${b0?.schrift} px) als fertige (${Math.min(...m.live)} px)`,
           m.bald.length > 0 && m.live.length > 0 && m.bald.every((b) => grauNeutral(b.farbe) && Number(b.gewicht) === 400 && b.schrift < Math.min(...m.live)), JSON.stringify(b0));
-        g.pruefe(`${schema} ${art}: „Bald“ als kleines graues Etikett hinter dem Namen (statt „· Bald“), kein Pfeil, kein Link`,
-          m.bald.every((b) => b.etikett === "Bald" && grauNeutral(b.etikettFarbe) && b.etikettRahmen === "solid" && !b.text.includes("·") && !b.text.includes("→") && b.links === 0),
+        g.pruefe(`${schema} ${art}: „In Arbeit“ als kleines graues Etikett hinter dem Namen, kein Pfeil, kein Link`,
+          m.bald.every((b) => b.etikett === "In Arbeit" && grauNeutral(b.etikettFarbe) && b.etikettRahmen === "solid" && !b.text.includes("·") && !b.text.includes("→") && b.links === 0),
           JSON.stringify(b0));
         const k = b0 ? kontrast(b0.farbe, m.hg) : 0;
         g.pruefe(`${schema} ${art}: Kontrast der geplanten Einträge ≥ 4,5:1 auf ${m.hg} (${k.toFixed(2)}:1), Menü deckend`,
@@ -231,7 +231,7 @@ export async function ausfuehren() {
 
     // ---------- 6. Mitlaufende Kopfleiste und „Nach oben“ ----------
     g.abschnitt(`Mitlaufende Kopfleiste und Knopf „Nach oben“ (Test-PDF mit ${LANG_SEITEN} Seiten geladen)`);
-    for (const schema of ["dunkel", "hell"]) {
+    for (const schema of ["hell"]) {
       for (const [w, h] of [[1920, 950], [390, 844]]) {
         const { ctx, befund } = await kontext(schema, { viewport: { width: w, height: h } });
         const p = await ctx.newPage();
@@ -241,8 +241,8 @@ export async function ausfuehren() {
         await scrollen(p, 0);
         const wo = `${w}×${h} ${schema}`;
         const anfang = await kopfZustand(p);
-        g.pruefe(`${wo}: ganz oben sichtbar, deckend, sticky, kein Knopf „Nach oben“`,
-          anfang.oben === 0 && !anfang.versteckt && rgba(anfang.hg)[3] === 1 && anfang.position === "sticky" && anfang.knopf === null, JSON.stringify(anfang));
+        g.pruefe(`${wo}: ganz oben sichtbar, ohne eigene Fläche, sticky, kein Knopf „Nach oben“`,
+          anfang.oben === 0 && !anfang.versteckt && rgba(anfang.hg)[3] === 0 && anfang.position === "sticky" && anfang.knopf === null, JSON.stringify(anfang));
         // Vorfahren der Kopfleiste ohne overflow (sonst wäre sticky wirkungslos); nichts mit z-index ≥ 15 außer Kopfleiste und Vollbild-Menü
         const umgebung = await p.evaluate(() => {
           const vorfahren = [];
@@ -272,9 +272,9 @@ export async function ausfuehren() {
           runter.knopf && runter.knopf.b >= 44 && runter.knopf.h >= 44 && runter.knopf.unten <= h - 12 && runter.knopf.rechts <= w - 12, JSON.stringify(runter.knopf));
         await scrollen(p, mitte - 5);
         const hoch = await kopfZustand(p);
-        g.pruefe(`${wo}: nach 5 px Hochscrollen sofort oben sichtbar, deckend (${hoch.hg}), feine Trennlinie, nichts liegt darüber`,
-          !hoch.versteckt && Math.abs(hoch.oben) < 0.5 && rgba(hoch.hg)[3] === 1 && hoch.linie !== "none" && hoch.frei === true, JSON.stringify(hoch));
-        if (w === 1920 && schema === "dunkel") await p.screenshot({ path: join(TMP, "a08-pdf-zu-bild-1920x950-hochgescrollt.png") });
+        g.pruefe(`${wo}: nach 5 px Hochscrollen sofort oben sichtbar: schmale Leiste aus hellem Glas (${hoch.hg}), feine Trennlinie, nichts liegt darüber`,
+          !hoch.versteckt && Math.abs(hoch.oben) < 0.5 && hoch.hg === "rgba(255, 255, 255, 0.72)" && hoch.linie !== "none" && hoch.frei === true, JSON.stringify(hoch));
+        if (w === 1920 && schema === "hell") await p.screenshot({ path: join(TMP, "a08-pdf-zu-bild-1920x950-hochgescrollt.png") });
         // Kontrast Knopf: Symbol auf Knopf und Knopf auf Seite (Nicht-Text ≥ 3:1)
         const k = await p.evaluate(() => {
           const b = document.getElementById("nach-oben"), cs = getComputedStyle(b);
@@ -345,7 +345,7 @@ export async function ausfuehren() {
     }
     {
       // Schwellwert: genau eine Fensterhöhe → noch kein Knopf, ein Pixel mehr → Knopf
-      const { ctx } = await kontext("dunkel", { viewport: { width: 1280, height: 800 } });
+      const { ctx } = await kontext("hell", { viewport: { width: 1280, height: 800 } });
       const p = await ctx.newPage();
       await p.goto(start);
       await pdfLaden(p, lang, LANG_SEITEN);
@@ -361,7 +361,7 @@ export async function ausfuehren() {
       await ctx.close();
     }
     {
-      const { ctx } = await kontext("dunkel", { viewport: { width: 1280, height: 800 }, reducedMotion: "no-preference" });
+      const { ctx } = await kontext("hell", { viewport: { width: 1280, height: 800 }, reducedMotion: "no-preference" });
       const p = await ctx.newPage();
       await p.goto(start);
       const t = await p.evaluate(() => getComputedStyle(document.querySelector(".dk-kopf")).transitionDuration);
@@ -370,7 +370,7 @@ export async function ausfuehren() {
     }
     {
       // Ohne JavaScript lässt sich keine PDF laden; ein niedriges Fenster macht die Seite scrollbar
-      const { ctx } = await kontext("dunkel", { viewport: { width: 1280, height: 400 }, javaScriptEnabled: false });
+      const { ctx } = await kontext("hell", { viewport: { width: 1280, height: 400 }, javaScriptEnabled: false });
       const p = await ctx.newPage();
       await p.goto(start);
       await p.evaluate(() => window.scrollTo(0, 2000));
