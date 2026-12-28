@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { getDocument, OPS as PDFJS_OPS } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { browserStarten, gruppe, PROJEKT, TMP } from "./hilfen.mjs";
 import { dunkel, durchgesickert, gleich, nurSchwarz, pngLesen, schwarz, zugeschnitten } from "./png.mjs";
-import { ANGABEN, ARZTBRIEF_FREI, druckPdfs, handPdf } from "./schwaerzen-pdf.mjs";
+import { ANGABEN, ARZTBRIEF_FREI, druckPdfs, handPdf, TABELLE, TABELLE_ZUSATZ } from "./schwaerzen-pdf.mjs";
 import { bedienungsMaengel } from "./schwaerzen-maengel.mjs";
 import { serverStarten } from "./vercel-server.mjs";
 
@@ -699,7 +699,40 @@ export async function ausfuehren() {
     await zu();
   }
 
+  // ---------- Tabelle Name/Personalnummer/Fallnummer, neue Typen aus personendaten-erkennung 1.3.0 ----------
+  async function tabelle() {
+    const { p, zu } = await kontext();
+    await laden(p, pdf.tabelle, 1);
+    await vorschlagen(p, true);
+    const funde = await p.$$eval(".sw-stelle", (l) => l.map((k) => `${k.querySelector("b").textContent.replace(/^\d+\. /, "")}: ${k.querySelector("span").textContent}`));
+    g.abschnitt(`Tabelle, alle Funde: ${funde.join(" | ")}`);
+    const hat = (bez, wert) => funde.some((f) => f.startsWith(`${bez}: `) && f.includes(wert));
+    const fehlt = TABELLE.flatMap(([name, pnr, fnr]) => [
+      !funde.some((f) => /^(Patient|Andere Person|Angehörige|Weiteres Personal): /.test(f) && f.includes(name)) && `Name ${name}`,
+      !hat("Personalnummer", pnr) && `Personalnummer ${pnr}`, !hat("Fallnummer", fnr) && `Fallnummer ${fnr}`,
+    ]).filter(Boolean);
+    g.pruefe("Tabelle Name/Personalnummer/Fallnummer: alle drei Werte jeder Zeile als Vorschlag, mit dem Typ ihrer Spalte", !fehlt.length, fehlt.length ? `fehlt: ${fehlt.join(", ")}` : `${funde.length} Funde`);
+    const typen = await p.$$eval(".sw-typ summary", (l) => l.map((s) => s.textContent));
+    g.pruefe("Neuer Typ KONTONUMMER: Kontonummer und BLZ als „Kontonummer oder BLZ“, auch in der Übersicht je Typ",
+      hat("Kontonummer oder BLZ", TABELLE_ZUSATZ.konto) && hat("Kontonummer oder BLZ", TABELLE_ZUSATZ.blz) && typen.includes("Kontonummer oder BLZ: 2 von 2 geschwärzt"), typen.join(" | "));
+    g.pruefe("Kundennummer ist VORGANGSNUMMER: Bezeichnung „Vorgangs-, Kunden- oder Rechnungsnummer“, Begründung nennt die Art",
+      hat("Vorgangs-, Kunden- oder Rechnungsnummer", TABELLE_ZUSATZ.kunde) && typen.includes("Vorgangs-, Kunden- oder Rechnungsnummer: 1 von 1 geschwärzt")
+      && await p.locator(".sw-rechteck[title*='Kundennummer']").count() > 0, typen.join(" | "));
+    await p.click(".sw-fertig");
+    await p.screenshot({ path: join(TMP, "sw-tabelle.png"), fullPage: true });
+    await zu();
+  }
+
   try {
+    // Jeder Typ des Pakets hat eine eigene Bezeichnung (tsc prüft das schon über Record<ErsetzTyp, string>; hier zur Laufzeit)
+    const { ERSETZ_TYPEN } = await import("personendaten-erkennung");
+    const { typName } = await import("../src/schwaerzen/texte.ts");
+    const namen = ERSETZ_TYPEN.map((t) => typName(t));
+    const ohne = ERSETZ_TYPEN.filter((t) => (typName(t) === t && t !== "IBAN") || !typName(t).trim()); // typName fällt sonst auf den Typ zurück; „IBAN“ heißt so
+    g.pruefe(`Jeder der ${ERSETZ_TYPEN.length} Typen aus personendaten-erkennung hat eine Bezeichnung, keine doppelt (auch KONTONUMMER)`,
+      !ohne.length && new Set(namen).size === namen.length && ERSETZ_TYPEN.includes("KONTONUMMER"), ohne.join(", ") || namen.join(" | "));
+    const paket = JSON.parse(readFileSync(join(PROJEKT, "node_modules/personendaten-erkennung/package.json"), "utf8")).version;
+    g.pruefe("personendaten-erkennung installiert in Version 1.3.0", paket === "1.3.0", paket);
     const quelle = readFileSync(join(PROJEKT, "src/schwaerzen/vorschlaege.ts"), "utf8");
     const ops = [...quelle.match(/OPS = \{([^}]*)\}/)[1].matchAll(/(\w+): (\d+)/g)];
     g.pruefe("OPS-Nummern stimmen mit der installierten pdf.js-Version überein", ops.length === 5 && ops.every(([, k, v]) => PDFJS_OPS[k] === Number(v)));
@@ -713,6 +746,7 @@ export async function ausfuehren() {
       lauf("Nachladen", nachladen),
     ]);
     await Promise.all([lauf("Fehlerfall", fehlerfall), lauf("Unterbrechen", unterbrechen), lauf("Ränder", raender), lauf("Lebenslauf", lebenslauf), lauf("Ohne Funde", ohneFunde), lauf("Warnung", warnung)]);
+    await lauf("Tabelle", tabelle);
     g.pruefe("Keine CSP-Verstöße und Skriptfehler", !befunde.fehler.length, befunde.fehler.join(" | "));
     g.pruefe("Keine Anfragen an andere Adressen", !befunde.fremd.length, befunde.fremd.join(", "));
     const falsch = server.protokoll.filter((a) => a.status !== 200 && a.status !== 0);

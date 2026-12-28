@@ -43,6 +43,15 @@ const ARZTBRIEF = `<h1>Klinik für Innere Medizin</h1><p>Krankenhaus Lahnblick �
   <p>Empfehlung: Teilnahme an einer Rückenschule, Wiedervorstellung in der Klinik für Innere Medizin in sechs Wochen.</p>
   <p>Mit freundlichen Grüßen<br>Dr. med. Joachim Wendelstein</p>`;
 
+// Tabelle Name/Personalnummer/Fallnummer (personendaten-erkennung 1.3.0: Werte bekommen den Typ ihrer Spalte), darunter
+// die neuen Fälle KONTONUMMER (Konto, BLZ) und VORGANGSNUMMER (Kundennummer)
+export const TABELLE = [["Ludwig Brandstätter", "483920", "4711882"], ["Henrike Falkenrath", "519034", "4711883"]];
+export const TABELLE_ZUSATZ = { konto: "1234567890", blz: "37040044", kunde: "884213" };
+const TABELLENSEITE = `<h1>Belegungsliste</h1>
+  <table><tr><th>Name</th><th>Personalnummer</th><th>Fallnummer</th></tr>
+  ${TABELLE.map((z) => `<tr>${z.map((w) => `<td>${w}</td>`).join("")}</tr>`).join("")}</table>
+  <p>Erstattung auf Konto ${TABELLE_ZUSATZ.konto}, BLZ ${TABELLE_ZUSATZ.blz}.</p><p>Kundennummer ${TABELLE_ZUSATZ.kunde}</p>`;
+
 export async function druckPdfs(browser) {
   const ordner = join(TMP, "fixtures");
   mkdirSync(ordner, { recursive: true });
@@ -62,6 +71,10 @@ export async function druckPdfs(browser) {
   await seite.setContent(`<style>@page{size:A4;margin:25mm}body{margin:0;font:11pt Arial}</style>${ARZTBRIEF}`);
   aus.arztbrief = join(ordner, "schwaerzen-arztbrief.pdf");
   writeFileSync(aus.arztbrief, await seite.pdf({ preferCSSPageSize: true }));
+  await seite.setContent(`<style>@page{size:A4;margin:25mm}body{margin:0;font:11pt Arial}table{border-collapse:collapse;margin-bottom:8mm}
+    th,td{padding:2mm 8mm 2mm 0;text-align:left}th{font-weight:bold}</style>${TABELLENSEITE}`);
+  aus.tabelle = join(ordner, "schwaerzen-tabelle.pdf");
+  writeFileSync(aus.tabelle, await seite.pdf({ preferCSSPageSize: true }));
   await seite.setContent("<p>Der Tisch ist rund und das Wetter war gestern schön.</p>");
   aus.leer = join(ordner, "schwaerzen-leer.pdf");
   writeFileSync(aus.leer, await seite.pdf({ format: "A4" }));

@@ -2,14 +2,16 @@
 // PDF geladen, die Startdateien sollen nicht wachsen.
 import type { ErsetzTyp } from "personendaten-erkennung";
 
-/** Anzeigenamen der Typen aus personendaten-erkennung (ERSETZ_TYPEN). Bringt das Paket einen neuen Typ, scheitert tsc hier. */
+/** Anzeigenamen der Typen aus personendaten-erkennung (ERSETZ_TYPEN). Bringt das Paket einen neuen Typ, scheitert tsc hier.
+ *  Seit 1.3.0: VORGANGSNUMMER umfasst auch Rechnungs-, Kunden-, Vertrags-, Bestell-, Matrikel- und Mitgliedsnummern
+ *  (die genaue Art nennt die Begründung des Vorschlags); KONTONUMMER sind alte Kontonummern und Bankleitzahlen. */
 const TYPEN: Record<ErsetzTyp, string> = {
   PATIENT: "Patient", ANGEHOERIGER: "Angehörige", ARZT: "Ärztlicher Dienst", PFLEGE: "Pflege", PERSONAL: "Weiteres Personal",
   PERSON: "Andere Person", GEBURTSDATUM: "Geburtsdatum", DATUM: "Datum", ALTER: "Alter ab 90", FALLNUMMER: "Fallnummer",
   PATIENTENNUMMER: "Patientennummer", AUFTRAGSNUMMER: "Auftragsnummer", KVNR: "Versichertennummer", ARZTNUMMER: "Arztnummer",
-  RVNR: "Rentenversicherungsnummer", PERSONALNUMMER: "Personalnummer", VORGANGSNUMMER: "Vorgangsnummer", STEUER_ID: "Steuer-ID",
+  RVNR: "Rentenversicherungsnummer", PERSONALNUMMER: "Personalnummer", VORGANGSNUMMER: "Vorgangs-, Kunden- oder Rechnungsnummer", STEUER_ID: "Steuer-ID",
   AUSWEISNUMMER: "Ausweisnummer", KENNZEICHEN: "Kfz-Kennzeichen", KRANKENKASSE: "Krankenkasse", ADRESSE: "Straße", PLZ: "Postleitzahl",
-  ORT: "Ort", EINRICHTUNG: "Einrichtung", TELEFON: "Telefon", EMAIL: "E-Mail", IBAN: "IBAN", KREDITKARTE: "Kreditkarte",
+  ORT: "Ort", EINRICHTUNG: "Einrichtung", TELEFON: "Telefon", EMAIL: "E-Mail", IBAN: "IBAN", KONTONUMMER: "Kontonummer oder BLZ", KREDITKARTE: "Kreditkarte",
   BENUTZERNAME: "Benutzername", PASSWORT: "Passwort", SCHLUESSEL: "Zugangsschlüssel", IP_ADRESSE: "IP-Adresse", RECHNERNAME: "Rechnername",
   STATION: "Station", ZIMMER: "Zimmer", BERUF: "Beruf", ARBEITGEBER: "Arbeitgeber", PERSONENMERKMAL: "Persönliches Merkmal",
 };
