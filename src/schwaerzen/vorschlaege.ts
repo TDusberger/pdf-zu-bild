@@ -65,15 +65,17 @@ export async function vorschlaegeErmitteln(doc: PDFDocumentProxy, modell: Modell
     );
     if (nichtDurchsucht) mitFormular.add(nr);
     const inhalt = await seite.getTextContent();
-    const text = seitentextBauen(inhalt.items.filter((i) => "str" in i) as Textelement[]);
-    if (!text.text.trim()) {
+    const elemente = inhalt.items.filter((i) => "str" in i) as Textelement[];
+    if (!elemente.some((e) => e.str.trim())) {
       ohneText.add(nr);
       continue;
     }
     const breiten = new Map<string, number>();
     await glyphenbreiten(seite, breiten);
+    const breite = breitenMesser(breiten);
+    const text = seitentextBauen(elemente, breite); // Glyphenbreiten trennen Tabellenzellen, die pdf.js zusammengefasst hat
     if (gesamt) gesamt += "\n\n";
-    seiten.push({ nr, ab: gesamt.length, text, stile: inhalt.styles as Record<string, Schriftstil>, breite: breitenMesser(breiten) });
+    seiten.push({ nr, ab: gesamt.length, text, stile: inhalt.styles as Record<string, Schriftstil>, breite });
     gesamt += text.text;
   }
 

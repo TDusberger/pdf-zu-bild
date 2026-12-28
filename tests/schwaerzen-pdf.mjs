@@ -52,6 +52,33 @@ const TABELLENSEITE = `<h1>Belegungsliste</h1>
   ${TABELLE.map((z) => `<tr>${z.map((w) => `<td>${w}</td>`).join("")}</tr>`).join("")}</table>
   <p>Erstattung auf Konto ${TABELLE_ZUSATZ.konto}, BLZ ${TABELLE_ZUSATZ.blz}.</p><p>Kundennummer ${TABELLE_ZUSATZ.kunde}</p>`;
 
+// Enge Tabellen wie aus Word (linksbündig, 11 pt) und Excel (Zahlen rechtsbündig, 10 pt): je Seite eine Art und ein
+// Spaltenabstand, einmal mit und einmal ohne Rahmenlinien. Leere Zellen, eine Zeile nur mit Namen, ein umbrochener Name
+// und mehrzeilige Bemerkungen. Jede Tabelle hat eigene Nummern; „nur“ zeigt allein Namen und Nummern.
+export const ENGE_SEITEN = [6, 10, 20].flatMap((abstand) => ["word", "excel"].map((art) => ({ abstand, art })));
+const NAMEN = ["Ludwig Brandstätter", "Henrike Falkenrath", "Klara Birkenfeld", "Paula Eschenbach", "Yasemin Oberreit"];
+/** Zeilen einer Tabelle: [Name, Personalnummer, Fallnummer, Bemerkung]; null = leere Zelle. */
+export function engeTabelle(seite, rahmen) {
+  const n = seite * 2 + (rahmen ? 1 : 0), pnr = (k) => String(480000 + n * 1000 + k * 37), fnr = (k) => String(4711000 + n * 100 + k);
+  return [
+    [NAMEN[0], pnr(1), fnr(1), "Kontrolle in<br>sechs Wochen"],
+    [NAMEN[1], pnr(2), null, null],
+    [NAMEN[2], null, null, null], // nur eine Zelle gefüllt (personendaten-erkennung Nr. 18)
+    [NAMEN[3], null, fnr(4), "Visite<br>am Montag"], // leere Mitte
+    ["Yasemin<br>Oberreit", pnr(5), fnr(5), null], // Name umbrochen: Word und Edge schreiben die Zelle ganz, dann die nächste
+  ];
+}
+function engeSeite({ abstand, art }, seite, nur) {
+  const tabelle = (rahmen) => `<table class="${rahmen ? "r" : ""}"><tr><th>Name</th><th>Personalnummer</th><th>Fallnummer</th><th>Bemerkung</th></tr>
+    ${engeTabelle(seite, rahmen).map((z) => `<tr>${z.map((w, s) => `<td class="${s === 0 ? "n" : s < 3 ? "z" : ""}">${w === null ? "" : s < 3 ? w.split("<br>").map((t) => `<span class="p">${t}</span>`).join("<br>") : w}</td>`).join("")}</tr>`).join("")}</table>`;
+  const s = `.s${seite}`; // Stile nur für diese Seite
+  return `<style>@page{size:A4;margin:20mm}body{margin:0}${s}{font:${art === "excel" ? 10 : 11}pt Arial;color:#000;break-after:page}
+    ${s} table{border-collapse:collapse;margin:4mm 0 10mm}${s} th,${s} td{padding:0 ${abstand / 2}pt;text-align:left;vertical-align:top}
+    ${art === "excel" ? `${s} td.z{text-align:right}` : ""}
+    ${s} table.r td,${s} table.r th{border:0.5pt solid ${nur ? "#fff" : "#000"}}${nur ? "*{color:#fff} .p{color:#000}" : ""}</style>
+    <h1>Belegungsliste (${art === "excel" ? "wie Excel" : "wie Word"}, ${abstand} pt)</h1><p>Mit Rahmenlinien:</p>${tabelle(true)}<p>Ohne Rahmenlinien:</p>${tabelle(false)}`;
+}
+
 export async function druckPdfs(browser) {
   const ordner = join(TMP, "fixtures");
   mkdirSync(ordner, { recursive: true });
@@ -75,6 +102,12 @@ export async function druckPdfs(browser) {
     th,td{padding:2mm 8mm 2mm 0;text-align:left}th{font-weight:bold}</style>${TABELLENSEITE}`);
   aus.tabelle = join(ordner, "schwaerzen-tabelle.pdf");
   writeFileSync(aus.tabelle, await seite.pdf({ preferCSSPageSize: true }));
+  for (const nur of [false, true]) {
+    await seite.setContent(ENGE_SEITEN.map((s, i) => `<section class="s${i}">${engeSeite(s, i, nur)}</section>`).join(""));
+    aus[nur ? "engNur" : "eng"] = join(ordner, `schwaerzen-eng${nur ? "-nur" : ""}.pdf`);
+    // printBackground: sonst dunkelt Edge weißen Text ab, damit er auf Papier lesbar bleibt
+    writeFileSync(aus[nur ? "engNur" : "eng"], await seite.pdf({ preferCSSPageSize: true, printBackground: true }));
+  }
   await seite.setContent("<p>Der Tisch ist rund und das Wetter war gestern schön.</p>");
   aus.leer = join(ordner, "schwaerzen-leer.pdf");
   writeFileSync(aus.leer, await seite.pdf({ format: "A4" }));

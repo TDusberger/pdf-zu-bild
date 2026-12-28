@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { getDocument, OPS as PDFJS_OPS } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { browserStarten, gruppe, PROJEKT, TMP } from "./hilfen.mjs";
 import { dunkel, durchgesickert, gleich, nurSchwarz, pngLesen, schwarz, zugeschnitten } from "./png.mjs";
-import { ANGABEN, ARZTBRIEF_FREI, druckPdfs, handPdf, TABELLE, TABELLE_ZUSATZ } from "./schwaerzen-pdf.mjs";
+import { ANGABEN, ARZTBRIEF_FREI, druckPdfs, ENGE_SEITEN, engeTabelle, handPdf, TABELLE, TABELLE_ZUSATZ } from "./schwaerzen-pdf.mjs";
 import { bedienungsMaengel } from "./schwaerzen-maengel.mjs";
 import { serverStarten } from "./vercel-server.mjs";
 
@@ -210,7 +210,7 @@ export async function ausfuehren() {
       /Keine Textebene – nur Schwärzen von Hand möglich/.test(await p.locator(".kachel").nth(2).textContent()) &&
         /Keine Textebene/.test(await p.textContent(".sw-hinweise")) && / 0 auf dieser Seite$/.test(await stand(p)));
     await p.click(".sw-dokument > summary");
-    await p.click('[aria-label="Patient: alle zurücknehmen"]');
+    await p.click('[aria-label="Person (Patient, Betroffene): alle zurücknehmen"]');
     const ohne = await zahl(p);
     g.pruefe("„Alle zurücknehmen“ je Typ wirkt auf allen geöffneten Seiten; Fokus geht auf „Alle annehmen“",
       ohne[0] < alle[0] && ohne[1] === 0 && (await p.evaluate(() => document.activeElement.textContent)) === "Alle annehmen" && /zurückgenommen$/.test(await stand(p)), `${ohne} · ${await stand(p)}`);
@@ -230,7 +230,7 @@ export async function ausfuehren() {
     const menge = (b) => { let n = 0; for (let y = 0; y < b.h; y++) for (let x = 0; x < b.w; x++) if (schwarz(b, x, y)) n++; return n; };
     const offen = menge(await speichern(p, 2));
     await oeffnen(p, 1);
-    await p.click('[aria-label="Patient: alle annehmen"]');
+    await p.click('[aria-label="Person (Patient, Betroffene): alle annehmen"]');
     await p.click(".sw-fertig");
     const wieder = menge(await speichern(p, 2));
     g.pruefe("Zurückgenommen = Text wieder im Bild, angenommen = wieder schwarz", wieder > offen + 500, `${offen} → ${wieder}`);
@@ -249,7 +249,7 @@ export async function ausfuehren() {
     const ueber = await p.textContent(".sw-info");
     const erstes = p.locator(".sw-rechteck").first();
     g.pruefe("Typ und Begründung beim Antippen und Überfahren; „Vorschlag“ steht auf dem Rechteck",
-      /^Vorschlag – Geburtsdatum: .{8}/.test(info) && /^Vorschlag – Patient: .{8}/.test(ueber) && (await erstes.textContent()) === "Vorschlag", `${info} | ${ueber}`);
+      /^Vorschlag – Geburtsdatum: .{8}/.test(info) && /^Vorschlag – Person \(Patient, Betroffene\): .{8}/.test(ueber) && (await erstes.textContent()) === "Vorschlag", `${info} | ${ueber}`);
     await erstes.focus();
     await p.keyboard.press("Delete");
     const n1 = await zahl(p);
@@ -708,7 +708,7 @@ export async function ausfuehren() {
     g.abschnitt(`Tabelle, alle Funde: ${funde.join(" | ")}`);
     const hat = (bez, wert) => funde.some((f) => f.startsWith(`${bez}: `) && f.includes(wert));
     const fehlt = TABELLE.flatMap(([name, pnr, fnr]) => [
-      !funde.some((f) => /^(Patient|Andere Person|Angehörige|Weiteres Personal): /.test(f) && f.includes(name)) && `Name ${name}`,
+      !funde.some((f) => /^Person \((Patient, Betroffene|andere|Angehörige|weiteres Personal)\): /.test(f) && f.includes(name)) && `Name ${name}`,
       !hat("Personalnummer", pnr) && `Personalnummer ${pnr}`, !hat("Fallnummer", fnr) && `Fallnummer ${fnr}`,
     ]).filter(Boolean);
     g.pruefe("Tabelle Name/Personalnummer/Fallnummer: alle drei Werte jeder Zeile als Vorschlag, mit dem Typ ihrer Spalte", !fehlt.length, fehlt.length ? `fehlt: ${fehlt.join(", ")}` : `${funde.length} Funde`);
@@ -723,6 +723,88 @@ export async function ausfuehren() {
     await zu();
   }
 
+  // ---------- Enge Tabellen wie aus Word und Excel: Spalten, leere Zellen, Lage der Schwärzungen ----------
+  async function engeTabellen() {
+    // Seitentext und Erkennung direkt in Node, wie im Browser (src/schwaerzen/text.ts ohne DOM)
+    const { seitentextBauen, stelleZuRechtecken } = await import("../src/schwaerzen/text.ts");
+    const erkennung = await import("personendaten-erkennung");
+    await erkennung.ladeWoerterbuecher();
+    const doc = await getDocument({ data: new Uint8Array(readFileSync(pdf.eng)), verbosity: 0 }).promise;
+    const falsch = [], verrutscht = [];
+    let platzhalter = 0, elemente = 0;
+    const halbleer = new Set(), endeLeer = new Set();
+    // Glyphenbreiten aus der Operatorliste, wie src/schwaerzen/vorschlaege.ts sie misst (hier ohne Ersatzschrift)
+    const breitenVon = async (seite) => {
+      const { fnArray, argsArray } = await seite.getOperatorList();
+      const m = new Map(), stapel = [];
+      let schrift = "";
+      fnArray.forEach((fn, i) => {
+        const a = argsArray[i];
+        if (fn === PDFJS_OPS.save) stapel.push(schrift);
+        else if (fn === PDFJS_OPS.restore) schrift = stapel.pop() ?? schrift;
+        else if (fn === PDFJS_OPS.setFont) schrift = a[0];
+        else if (fn === PDFJS_OPS.setGState) { for (const [k, v] of a[0]) if (k === "Font") schrift = v[0]; }
+        else if (fn === PDFJS_OPS.showText) for (const z of a[0]) if (typeof z === "object" && z?.unicode && typeof z.width === "number") m.set(`${schrift}\n${z.unicode}`, z.width);
+      });
+      return (s, z) => m.get(`${s}\n${z}`);
+    };
+    for (let i = 0; i < ENGE_SEITEN.length; i++) {
+      const seite = await doc.getPage(i + 1), inhalt = await seite.getTextContent(), breite = await breitenVon(seite);
+      const st = seitentextBauen(inhalt.items.filter((x) => "str" in x), breite);
+      platzhalter += (st.text.match(/–/g) ?? []).length;
+      const funde = erkennung.erkenneStufe1(st.text);
+      const typ = (w) => { const k = st.text.indexOf(w); return k < 0 ? "nicht im Text" : funde.find((f) => f.start <= k && f.ende >= k + w.length)?.typ ?? "kein Vorschlag"; };
+      const { abstand, art } = ENGE_SEITEN[i];
+      const wo = (rahmen) => `${art} ${abstand} pt ${rahmen ? "mit" : "ohne"} Rahmen`;
+      for (const rahmen of [true, false]) engeTabelle(i, rahmen).forEach(([name, pnr, fnr], z) => {
+        if (z === 1) {
+          // Zeile 2 (letzte Zellen leer): Das Paket nimmt die Nummer nach dem Namen auch in 1.3.1 als Patientennummer.
+          // Hier zählt nur, dass sie vorgeschlagen wird; der Typ steht im Bericht.
+          if (!/NUMMER$/.test(typ(pnr))) falsch.push(`${wo(rahmen)} ${pnr}: ${typ(pnr)}`);
+          endeLeer.add(typ(pnr));
+          return;
+        }
+        if (z === 2) { // Zeile mit nur einer gefüllten Zelle: Wert gehört laut Paket zu keiner Spalte, bleibt aber Person
+          if (!/^(PATIENT|PERSON|ANGEHOERIGER|PERSONAL)$/.test(typ(name))) falsch.push(`${wo(rahmen)} ${name}: ${typ(name)}`);
+          halbleer.add(typ(name));
+          return;
+        }
+        // Zeilen 1, 4 und 5 – die beiden letzten nach der halbleeren Zeile (personendaten-erkennung Nr. 18, ab 1.3.1)
+        for (const [wert, soll] of [[pnr, "PERSONALNUMMER"], [fnr, "FALLNUMMER"]]) if (wert && typ(wert) !== soll) falsch.push(`${wo(rahmen)} ${wert}: ${typ(wert)}`);
+      });
+      // Jedes Element steht an seiner Stelle, sein Rechteck auf seinen Textkoordinaten
+      for (const s of st.stuecke) {
+        const e = s.element, [, , , d, x, y] = e.transform;
+        elemente++;
+        const r = stelleZuRechtecken(st, s.start, s.start + e.str.length, inhalt.styles, breite);
+        const sitzt = r.length === 1 && r[0].x1 <= x && r[0].x2 >= x + e.width && r[0].y1 <= y && r[0].y2 >= y + 0.6 * d && r[0].x2 - r[0].x1 <= e.width + 0.3 * d;
+        if (st.text.slice(s.start, s.start + e.str.length) !== e.str || !sitzt) verrutscht.push(`S. ${i + 1} „${e.str}“`);
+      }
+    }
+    g.pruefe("Enge Tabellen (Word, Excel; 6, 10, 20 pt; mit und ohne Rahmen): Nummern mit dem Typ ihrer Spalte, auch nach einer Zeile mit nur einer gefüllten Zelle und nach leerer Mitte",
+      !falsch.length, falsch.join(" | ") || `12 Tabellen; halbleere Zeile: ${[...halbleer]}; letzte Zellen leer: ${[...endeLeer]}`);
+    g.pruefe("Enge Tabellen: kein Platzhalter im Seitentext, jedes Element und sein Rechteck sitzen an ihrer Stelle",
+      platzhalter === 0 && elemente > 200 && !verrutscht.length, verrutscht.join(" | ") || `${elemente} Elemente`);
+
+    // Im Browser: Namen und Nummern aller Tabellen im gespeicherten Bild vollständig schwarz
+    const [a, b] = await Promise.all([kontext(), kontext()]);
+    const n = ENGE_SEITEN.length, seiten = Array.from({ length: n }, (_, k) => k + 1);
+    await Promise.all([laden(a.p, pdf.eng, n), laden(b.p, pdf.engNur, n)]);
+    await Promise.all([einstellen(a.p, 100, false), einstellen(b.p, 100, false)]);
+    await vorschlagen(a.p, true);
+    await a.p.screenshot({ path: join(TMP, "sw-eng.png"), fullPage: true });
+    await a.p.click(".sw-fertig");
+    await bearbeiten(a.p, ...seiten.slice(1));
+    const offen = [];
+    for (const nr of seiten) {
+      const [bild, nur] = await Promise.all([speichern(a.p, nr), speichern(b.p, nr)]);
+      const d = durchgesickert(bild, nur);
+      if (!d.gleichGross || d.tinte < 100 || d.offen) offen.push(`Seite ${nr}: ${d.offen} von ${d.tinte} Pixeln offen`);
+    }
+    g.pruefe("Enge Tabellen, PNG 100 dpi: alle Tintenpixel der Namen und Nummern sind reines Schwarz", !offen.length, offen.join(" | "));
+    await Promise.all([a.zu(), b.zu()]);
+  }
+
   try {
     // Jeder Typ des Pakets hat eine eigene Bezeichnung (tsc prüft das schon über Record<ErsetzTyp, string>; hier zur Laufzeit)
     const { ERSETZ_TYPEN } = await import("personendaten-erkennung");
@@ -731,8 +813,11 @@ export async function ausfuehren() {
     const ohne = ERSETZ_TYPEN.filter((t) => (typName(t) === t && t !== "IBAN") || !typName(t).trim()); // typName fällt sonst auf den Typ zurück; „IBAN“ heißt so
     g.pruefe(`Jeder der ${ERSETZ_TYPEN.length} Typen aus personendaten-erkennung hat eine Bezeichnung, keine doppelt (auch KONTONUMMER)`,
       !ohne.length && new Set(namen).size === namen.length && ERSETZ_TYPEN.includes("KONTONUMMER"), ohne.join(", ") || namen.join(" | "));
+    g.pruefe("Bezeichnungen wie im Anonymitäts-Check: „Straße, Postfach“, „Auftrags- oder Labornummer“, Personen als „Person (…)“",
+      typName("ADRESSE") === "Straße, Postfach" && typName("AUFTRAGSNUMMER") === "Auftrags- oder Labornummer" && typName("PATIENT") === "Person (Patient, Betroffene)"
+      && ["ANGEHOERIGER", "ARZT", "PFLEGE", "PERSONAL", "PERSON"].every((t) => typName(t).startsWith("Person (")));
     const paket = JSON.parse(readFileSync(join(PROJEKT, "node_modules/personendaten-erkennung/package.json"), "utf8")).version;
-    g.pruefe("personendaten-erkennung installiert in Version 1.3.0", paket === "1.3.0", paket);
+    g.pruefe("personendaten-erkennung installiert in Version 1.3.1", paket === "1.3.1", paket);
     const quelle = readFileSync(join(PROJEKT, "src/schwaerzen/vorschlaege.ts"), "utf8");
     const ops = [...quelle.match(/OPS = \{([^}]*)\}/)[1].matchAll(/(\w+): (\d+)/g)];
     g.pruefe("OPS-Nummern stimmen mit der installierten pdf.js-Version überein", ops.length === 5 && ops.every(([, k, v]) => PDFJS_OPS[k] === Number(v)));
@@ -746,7 +831,7 @@ export async function ausfuehren() {
       lauf("Nachladen", nachladen),
     ]);
     await Promise.all([lauf("Fehlerfall", fehlerfall), lauf("Unterbrechen", unterbrechen), lauf("Ränder", raender), lauf("Lebenslauf", lebenslauf), lauf("Ohne Funde", ohneFunde), lauf("Warnung", warnung)]);
-    await lauf("Tabelle", tabelle);
+    await Promise.all([lauf("Tabelle", tabelle), lauf("Enge Tabellen", engeTabellen)]);
     g.pruefe("Keine CSP-Verstöße und Skriptfehler", !befunde.fehler.length, befunde.fehler.join(" | "));
     g.pruefe("Keine Anfragen an andere Adressen", !befunde.fremd.length, befunde.fremd.join(", "));
     const falsch = server.protokoll.filter((a) => a.status !== 200 && a.status !== 0);
