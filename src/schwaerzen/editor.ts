@@ -2,9 +2,9 @@
 import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
 import { seiteRendern } from "../pdf";
 import { el, knopf } from "./dom";
-import type { Eintrag, Modell } from "./modell";
+import type { Eintrag, Fund, Modell } from "./modell";
 import type { Rechteck } from "./text";
-import { ERKLAERUNG, MIT_FORMULAR, OHNE_TEXT, typName } from "./texte";
+import { ART_HINWEIS, ART_TITEL, ARTEN, ERKLAERUNG, MIT_FORMULAR, OHNE_TEXT, SICHERHEIT, typName, type Art } from "./texte";
 import { uebersichtZeichnen } from "./uebersicht";
 
 /** Rechteck in Seitenansicht bei Maßstab 1 (Ursprung oben links, Seitendrehung berücksichtigt). */
@@ -25,6 +25,9 @@ const GRIFF = 44; // Kantenlänge der Anfasser in Bildschirmpixeln
 const MINDEST = 3; // kleinste Kantenlänge eines Rechtecks in Punkt
 const klemmen = (x: number, a: number, b: number) => Math.min(Math.max(x, a), b);
 
+/** Einstellung „Art des Dokuments“: liegt außerhalb des Editors (gilt für alle Dokumente bis zum Neuladen, nicht gespeichert). */
+export interface ArtWahl { lesen: () => Art; setzen: (art: Art) => void }
+
 interface Zug { art: "neu" | "schieben" | "ziehen"; x: number; y: number; start: Kasten; ecke: string; bewegt: boolean }
 
 export class Editor {
@@ -41,6 +44,9 @@ export class Editor {
   private groesser = knopf("+", () => this.zoomen(1));
   private zeichnen = knopf("Aufziehen", () => this.zeichenmodus(!this.zeichnet));
   private alleWeg = knopf("Alle Schwärzungen der Seite entfernen", () => this.modell.entfernen(this.modell.aufSeite(this.nr).filter((e) => e.aktiv)));
+  private pruefen = knopf("Unsichere prüfen", () => void this.naechsteUnsichere(), "sw-pruefen");
+  private artFeld = el("fieldset", "sw-art");
+  private leiste = el("div", "sw-leiste");
   private status = el("span");
   private schritt = el("span", "sw-schritt");
   private dokument = el("details", "sw-dokument");
@@ -54,7 +60,7 @@ export class Editor {
   private wahl: { id: number; i: number } | null = null;
   private zug: Zug | null = null;
 
-  constructor(private doc: PDFDocumentProxy, private modell: Modell, suchen: () => void, geschlossen: () => void) {
+  constructor(private doc: PDFDocumentProxy, private modell: Modell, suchen: () => void, geschlossen: () => void, private art: ArtWahl) {
     this.titel.id = "swTitel";
     this.dialog.setAttribute("aria-labelledby", "swTitel");
     const benennen = (k: HTMLElement, name: string) => { k.title = name; k.setAttribute("aria-label", name); };
@@ -75,9 +81,21 @@ export class Editor {
       this.zeichnen, einfuegen, knopf("Fertig", () => this.dialog.close(), "primaer sw-fertig"));
     this.buehne.append(this.blatt);
     this.info.setAttribute("aria-live", "polite");
-    const leiste = el("div", "sw-leiste");
+    this.pruefen.title = "Springt der Reihe nach zu den unsicheren Vorschlägen im ganzen Dokument. Eine Seite, zu der gesprungen wird, gilt als geöffnet.";
+    this.artFeld.append(el("legend", "", ART_TITEL));
+    for (const [wert, name] of ARTEN) {
+      const label = el("label", "sw-artwahl"), r = el("input");
+      r.type = "radio";
+      r.name = "swArt";
+      r.value = wert;
+      r.addEventListener("change", () => { if (r.checked) this.art.setzen(wert); });
+      label.append(r, el("span", "", name));
+      this.artFeld.append(label);
+    }
+    this.artFeld.append(el("small", "", ART_HINWEIS));
+    const leiste = this.leiste;
     this.dokument.append(el("summary", "", "Alle geöffneten Seiten, nach Art der Angabe"), this.uebersicht);
-    leiste.append(this.info, this.hinweis, el("p", "sw-warnung", ERKLAERUNG), this.dokument, this.alleWeg, this.liste);
+    leiste.append(this.info, this.pruefen, this.hinweis, el("p", "sw-warnung", ERKLAERUNG), this.artFeld, this.dokument, this.alleWeg, this.liste);
     const mitte = el("div", "sw-mitte");
     mitte.append(this.buehne, leiste);
     this.dialog.append(kopf, mitte);
@@ -201,6 +219,11 @@ export class Editor {
     this.zeigeInfo();
     this.zeichneStand();
     this.dokument.hidden = !this.modell.vorschlaege().length;
+    const unsichere = this.modell.unsichere().length;
+    this.pruefen.hidden = !unsichere;
+    this.pruefen.textContent = `Unsichere prüfen (${unsichere})`;
+    this.pruefen.setAttribute("aria-label", `Unsichere Vorschläge der Reihe nach prüfen, ${unsichere} im Dokument`);
+    for (const r of this.artFeld.querySelectorAll("input")) r.checked = r.value === this.art.lesen();
     uebersichtZeichnen(this.uebersicht, this.modell);
   }
 
@@ -214,6 +237,7 @@ export class Editor {
       e.rechtecke.forEach((r, i) => {
         const d = el("div", "sw-rechteck");
         d.classList.toggle("vorschlag", !!e.vorschlag);
+        d.classList.toggle("unsicher", e.vorschlag?.sicherheit === "unsicher");
         d.classList.toggle("aus", !e.aktiv);
         d.classList.toggle("gewaehlt", this.istWahl({ id: e.id, i }));
         d.dataset.id = String(e.id);
@@ -222,7 +246,7 @@ export class Editor {
         d.setAttribute("role", "button");
         d.setAttribute("aria-label", `${n}. ${this.beschreiben(e)}`);
         d.title = this.beschreiben(e);
-        if (e.vorschlag && e.aktiv) d.append(el("span", "", "Vorschlag"));
+        if (e.vorschlag && e.aktiv) d.append(el("span", "", e.vorschlag.sicherheit === "unsicher" ? "Unsicher" : "Vorschlag"));
         this.lege(d, zuKasten(this.v!, r));
         this.blatt.append(d);
         if (fokus?.id === e.id && fokus.i === i) d.focus({ preventScroll: true });
@@ -259,10 +283,16 @@ export class Editor {
 
   private beschreiben(e: Eintrag): string {
     if (!e.vorschlag) return "Schwärzung von Hand";
-    return `Vorschlag${e.aktiv ? "" : " (zurückgenommen)"} – ${typName(e.vorschlag.typ)}: ${e.vorschlag.begruendung}`;
+    return `Vorschlag${e.aktiv ? "" : " (zurückgenommen)"} – ${typName(e.vorschlag.typ, this.modell.art)}: ${e.vorschlag.begruendung} ` +
+      `(Sicherheit: ${SICHERHEIT[e.vorschlag.sicherheit]})`;
+  }
+  /** „Unsichere Stelle 2 von 5. “, wenn e ein unsicherer Vorschlag ist */
+  private reihe(e: Eintrag): string {
+    const liste = this.modell.unsichere(), i = e.vorschlag?.sicherheit === "unsicher" ? liste.findIndex((f) => this.modell.eintragZu(f) === e) : -1;
+    return i < 0 ? "" : `Unsichere Stelle ${i + 1} von ${liste.length}. `;
   }
   private zeigeInfo(e = this.gewaehlt()?.eintrag): void {
-    const text = e ? this.beschreiben(e) : "Rechteck mit Maus oder Finger aufziehen. Antippen zeigt den Grund eines Vorschlags. " +
+    const text = e ? this.reihe(e) + this.beschreiben(e) : "Rechteck mit Maus oder Finger aufziehen. Antippen zeigt den Grund eines Vorschlags. " +
       "Tastatur: Pfeile verschieben, Umschalt+Pfeile ändern die Größe, Entf entfernt.";
     if (this.info.textContent !== text) this.info.textContent = text;
   }
@@ -284,8 +314,12 @@ export class Editor {
       const zeig = el("button", "sw-stelle");
       zeig.type = "button";
       zeig.dataset.taste = `w${e.id}`;
-      zeig.append(el("b", "", `${n + 1}. ${e.vorschlag ? typName(e.vorschlag.typ) : "Von Hand"}`));
-      if (e.vorschlag) zeig.append(el("span", "", e.vorschlag.text), el("small", "", e.aktiv ? "Vorschlag" : "zurückgenommen"));
+      zeile.classList.toggle("unsicher", e.vorschlag?.sicherheit === "unsicher");
+      zeig.append(el("b", "", `${n + 1}. ${e.vorschlag ? typName(e.vorschlag.typ, this.modell.art) : "Von Hand"}`));
+      if (e.vorschlag) {
+        const unsicher = e.vorschlag.sicherheit === "unsicher" ? ", unsicher" : "";
+        zeig.append(el("span", "", e.vorschlag.text), el("small", "", (e.aktiv ? "Vorschlag" : "zurückgenommen") + unsicher));
+      }
       zeig.addEventListener("click", () => {
         this.waehlen({ id: e.id, i: 0 });
         this.blatt.querySelector(".sw-rechteck.gewaehlt")?.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -306,6 +340,24 @@ export class Editor {
       const ziel = this.liste.querySelector<HTMLElement>(`[data-taste="${merke}"]`) ?? this.liste.querySelector<HTMLElement>("button") ?? this.zeichnen;
       ziel.focus({ preventScroll: true });
     }
+  }
+
+  /** Nächster unsicherer Vorschlag nach dem gewählten, sonst der erste ab dieser Seite; nach dem letzten wieder der erste. */
+  private async naechsteUnsichere(): Promise<void> {
+    const liste = this.modell.unsichere();
+    if (!liste.length) return;
+    const jetzt = this.gewaehlt()?.eintrag;
+    const i = jetzt ? liste.findIndex((f) => this.modell.eintragZu(f) === jetzt) : -1;
+    const ab = liste.findIndex((f) => f.nr >= this.nr);
+    const f: Fund = liste[i >= 0 ? (i + 1) % liste.length : Math.max(0, ab)];
+    if (f.nr !== this.nr) await this.zeigen(f.nr);
+    const e = this.modell.eintragZu(f);
+    if (!e || this.nr !== f.nr) return;
+    this.waehlen({ id: e.id, i: 0 });
+    const d = this.blatt.querySelector<HTMLElement>(".sw-rechteck.gewaehlt");
+    d?.scrollIntoView({ block: "center", inline: "center" });
+    this.leiste.scrollTop = 0; // Beschreibung und Knopf bleiben sichtbar
+    this.pruefen.focus({ preventScroll: true }); // nochmals drücken springt weiter
   }
 
   // ---------- Auswahl ----------

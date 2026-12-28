@@ -79,6 +79,17 @@ function engeSeite({ abstand, art }, seite, nur) {
     <h1>Belegungsliste (${art === "excel" ? "wie Excel" : "wie Word"}, ${abstand} pt)</h1><p>Mit Rahmenlinien:</p>${tabelle(true)}<p>Ohne Rahmenlinien:</p>${tabelle(false)}`;
 }
 
+// Mietsache (erfunden) für Sicherheit und Art des Dokuments: Seite 1 mit einer unsicheren Nummer, Seite 2 mit zwei unsicheren
+// Namen. „Herrn Konrad Ulmenhof“ ist medizinisch PATIENT, allgemein PERSON.
+export const MIETE = {
+  unsicher: ["48213", "Quorvald Brinkeslau", "Mareike"], // in dieser Reihenfolge (Seite, Stelle)
+  anrede: "Konrad Ulmenhof",
+};
+const MIETSEITEN = `<h1>Übergabeprotokoll</h1>
+  <p>Zwischen Herrn Konrad Ulmenhof, Birkenallee 8, 34119 Kassel, und der Mieterin Rita Moll.</p>
+  <p>Lagernummer 48213</p><p class="u">Abgerechnet über Kundennummer 772341.</p>
+  <p>Vermieter Quorvald Brinkeslau übergibt die Schlüssel.</p><p>Ansprechpartnerin ist Mareike.</p>`;
+
 export async function druckPdfs(browser) {
   const ordner = join(TMP, "fixtures");
   mkdirSync(ordner, { recursive: true });
@@ -108,6 +119,9 @@ export async function druckPdfs(browser) {
     // printBackground: sonst dunkelt Edge weißen Text ab, damit er auf Papier lesbar bleibt
     writeFileSync(aus[nur ? "engNur" : "eng"], await seite.pdf({ preferCSSPageSize: true, printBackground: true }));
   }
+  await seite.setContent(`<style>@page{size:A4;margin:25mm}body{margin:0;font:11pt Arial}.u{break-after:page}</style>${MIETSEITEN}`);
+  aus.miete = join(ordner, "schwaerzen-miete.pdf");
+  writeFileSync(aus.miete, await seite.pdf({ preferCSSPageSize: true }));
   await seite.setContent("<p>Der Tisch ist rund und das Wetter war gestern schön.</p>");
   aus.leer = join(ordner, "schwaerzen-leer.pdf");
   writeFileSync(aus.leer, await seite.pdf({ format: "A4" }));

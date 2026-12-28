@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { getDocument, OPS as PDFJS_OPS } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { browserStarten, gruppe, PROJEKT, TMP } from "./hilfen.mjs";
 import { dunkel, durchgesickert, gleich, nurSchwarz, pngLesen, schwarz, zugeschnitten } from "./png.mjs";
-import { ANGABEN, ARZTBRIEF_FREI, druckPdfs, ENGE_SEITEN, engeTabelle, handPdf, TABELLE, TABELLE_ZUSATZ } from "./schwaerzen-pdf.mjs";
+import { ANGABEN, ARZTBRIEF_FREI, druckPdfs, ENGE_SEITEN, MIETE, engeTabelle, handPdf, TABELLE, TABELLE_ZUSATZ } from "./schwaerzen-pdf.mjs";
 import { bedienungsMaengel } from "./schwaerzen-maengel.mjs";
 import { serverStarten } from "./vercel-server.mjs";
 
@@ -723,6 +723,79 @@ export async function ausfuehren() {
     await zu();
   }
 
+  // ---------- Sicherheit der Vorschläge und Art des Dokuments (personendaten-erkennung 1.4.0) ----------
+  async function sicherheit() {
+    const { p, zu } = await kontext();
+    await laden(p, pdf.miete, 2);
+    const speicher = () => p.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, document.cookie]));
+    const vorher = await speicher();
+    await vorschlagen(p, true);
+    const rechtecke = () => p.$$eval(".sw-rechteck", (l) => l.map((d) => ({
+      title: d.title, unsicher: d.classList.contains("unsicher"), aus: d.classList.contains("aus"), span: d.querySelector("span")?.textContent ?? "",
+      rand: getComputedStyle(d).boxShadow,
+    })));
+    const r1 = await rechtecke(), unsicher1 = r1.filter((r) => r.unsicher);
+    g.pruefe("Alle Vorschläge angenommen, auch unsichere: nichts abgewählt, Kachel zählt alle",
+      r1.length >= 7 && r1.every((r) => !r.aus) && (await zahl(p))[0] === r1.length, `${r1.length} · ${await zahl(p)}`);
+    g.pruefe("Unsicherer Vorschlag sichtbar anders: gelber Rand innen, Aufschrift „Unsicher“; Tooltip mit Sicherheit und Begründung",
+      unsicher1.length === 1 && unsicher1[0].span === "Unsicher" && /255, 214, 10/.test(unsicher1[0].rand) && unsicher1[0].title.includes("Nummer nach „Lagernummer“ (Sicherheit: unsicher)")
+      && r1.filter((r) => !r.unsicher).every((r) => r.span === "Vorschlag" && /\(Sicherheit: (sicher|wahrscheinlich)\)$/.test(r.title) && !/255, 214, 10/.test(r.rand)),
+      JSON.stringify(unsicher1));
+    g.pruefe("Liste der Seite: unsichere Zeile mit „Vorschlag, unsicher“", (await p.locator(".sw-zeile.unsicher small").allTextContents()).join() === "Vorschlag, unsicher");
+    const typen = await p.$$eval(".sw-typ summary", (l) => l.map((s) => s.textContent));
+    g.pruefe("Übersicht je Typ: „davon 1 unsicher“ nur beim Typ mit unsicherem Vorschlag",
+      typen.includes("Vorgangs-, Kunden- oder Rechnungsnummer: 2 von 2 geschwärzt, davon 1 unsicher") && typen.filter((t) => t.includes("unsicher")).length === 1, typen.join(" | "));
+
+    const knopfText = await p.textContent(".sw-pruefen");
+    const gewaehlt = async () => ({
+      seite: await p.textContent(".sw-titel"), titel: await p.getAttribute(".sw-rechteck.gewaehlt", "title"), info: await p.textContent(".sw-info"),
+    });
+    const sprung = [];
+    for (let i = 0; i < 4; i++) {
+      await p.click(".sw-pruefen");
+      await p.waitForFunction((n) => document.querySelector(".sw-info").textContent.startsWith(`Unsichere Stelle ${n} von 3.`), (i % 3) + 1);
+      sprung.push(await gewaehlt());
+    }
+    const erwartet = [[1, MIETE.unsicher[0]], [2, MIETE.unsicher[1]], [2, MIETE.unsicher[2]], [1, MIETE.unsicher[0]]];
+    const tag = async (text) => p.evaluate((t) => document.querySelector(".sw-rechteck.gewaehlt")?.title.includes(t), text);
+    g.pruefe("„Unsichere prüfen (3)“ springt der Reihe nach zu ihnen, auch auf Seite 2, danach wieder zum ersten",
+      knopfText === "Unsichere prüfen (3)" && sprung.every((s, i) => s.seite === `Seite ${erwartet[i][0]} schwärzen` && s.titel?.includes("(Sicherheit: unsicher)"))
+      && (await p.evaluate(() => document.activeElement.classList.contains("sw-pruefen"))), JSON.stringify(sprung.map((s) => [s.seite, s.info.slice(0, 60)])));
+    await p.click(".sw-pruefen");
+    await p.waitForFunction(() => document.querySelector(".sw-info").textContent.startsWith("Unsichere Stelle 2 von 3."));
+    g.pruefe("Gewählt ist jeweils der richtige unsichere Vorschlag", await tag("Vermieter"), await p.textContent(".sw-info"));
+    g.pruefe("Angesprungene Seite 2 gilt als geöffnet: ihre Vorschläge sind angenommen", (await zahl(p))[1] >= 2, String(await zahl(p)));
+
+    // Art des Dokuments: Medizinisch ist vorgewählt; „Allgemein“ sucht neu, Entscheidungen bleiben
+    await p.click('[aria-label="Vorherige Seite"]');
+    await p.waitForFunction(() => document.querySelector(".sw-titel").textContent === "Seite 1 schwärzen");
+    const zeile = p.locator(".sw-zeile", { hasText: MIETE.anrede });
+    const art = () => p.$eval(".sw-art input:checked", (r) => r.parentElement.textContent);
+    g.pruefe("Art des Dokuments: „Medizinisch (Vorgabe)“ vorgewählt, Anrede ergibt „Person (Patient, Betroffene)“",
+      (await art()) === "Medizinisch (Vorgabe)" && (await zeile.locator("b").textContent()).endsWith("Person (Patient, Betroffene)"), await art());
+    await zeile.getByText("Zurücknehmen").click();
+    const anzahl = await zahl(p);
+    await p.click(".sw-art >> text=Allgemein");
+    await p.waitForFunction((n) => [...document.querySelectorAll(".sw-zeile b")].some((b) => b.textContent === n), `${(await zeile.locator("b").textContent()).split(".")[0]}. Person`);
+    await frei(p);
+    const typen2 = await p.$$eval(".sw-typ summary", (l) => l.map((s) => s.textContent));
+    g.pruefe("„Allgemein“: neue Vorschläge mit Bezeichnung „Person“; Zurückgenommenes bleibt zurückgenommen, sonst nichts geändert",
+      (await zeile.locator("small").textContent()) === "zurückgenommen" && String(await zahl(p)) === String(anzahl)
+      && (await p.getAttribute(`.sw-rechteck[title*="Herrn"]`, "title")).startsWith("Vorschlag (zurückgenommen) – Person: Name nach „Herrn“")
+      && typen2.some((t) => /^Person: \d+ von \d+ geschwärzt/.test(t)) && !typen2.some((t) => t.startsWith("Person (Patient")), typen2.join(" | "));
+    await p.click(".sw-fertig");
+    await p.screenshot({ path: join(TMP, "sw-unsicher.png"), fullPage: true });
+    g.pruefe("Art des Dokuments wird nicht gespeichert (kein localStorage, sessionStorage, Cookie)", (await speicher()) === vorher, await speicher());
+    await p.reload();
+    await laden(p, pdf.miete, 2);
+    await vorschlagen(p, true);
+    g.pruefe("Nach dem Neuladen wieder „Medizinisch (Vorgabe)“", (await art()) === "Medizinisch (Vorgabe)" && await p.locator(".sw-zeile b", { hasText: "Person (Patient, Betroffene)" }).count() > 0);
+    await p.click(".sw-pruefen");
+    await p.waitForSelector(".sw-rechteck.gewaehlt");
+    await p.screenshot({ path: join(TMP, "sw-unsicher-editor.png") });
+    await zu();
+  }
+
   // ---------- Enge Tabellen wie aus Word und Excel: Spalten, leere Zellen, Lage der Schwärzungen ----------
   async function engeTabellen() {
     // Seitentext und Erkennung direkt in Node, wie im Browser (src/schwaerzen/text.ts ohne DOM)
@@ -817,7 +890,7 @@ export async function ausfuehren() {
       typName("ADRESSE") === "Straße, Postfach" && typName("AUFTRAGSNUMMER") === "Auftrags- oder Labornummer" && typName("PATIENT") === "Person (Patient, Betroffene)"
       && ["ANGEHOERIGER", "ARZT", "PFLEGE", "PERSONAL", "PERSON"].every((t) => typName(t).startsWith("Person (")));
     const paket = JSON.parse(readFileSync(join(PROJEKT, "node_modules/personendaten-erkennung/package.json"), "utf8")).version;
-    g.pruefe("personendaten-erkennung installiert in Version 1.3.1", paket === "1.3.1", paket);
+    g.pruefe("personendaten-erkennung installiert in Version 1.4.0", paket === "1.4.0", paket);
     const quelle = readFileSync(join(PROJEKT, "src/schwaerzen/vorschlaege.ts"), "utf8");
     const ops = [...quelle.match(/OPS = \{([^}]*)\}/)[1].matchAll(/(\w+): (\d+)/g)];
     g.pruefe("OPS-Nummern stimmen mit der installierten pdf.js-Version überein", ops.length === 5 && ops.every(([, k, v]) => PDFJS_OPS[k] === Number(v)));
@@ -831,7 +904,7 @@ export async function ausfuehren() {
       lauf("Nachladen", nachladen),
     ]);
     await Promise.all([lauf("Fehlerfall", fehlerfall), lauf("Unterbrechen", unterbrechen), lauf("Ränder", raender), lauf("Lebenslauf", lebenslauf), lauf("Ohne Funde", ohneFunde), lauf("Warnung", warnung)]);
-    await Promise.all([lauf("Tabelle", tabelle), lauf("Enge Tabellen", engeTabellen)]);
+    await Promise.all([lauf("Tabelle", tabelle), lauf("Enge Tabellen", engeTabellen), lauf("Sicherheit", sicherheit)]);
     g.pruefe("Keine CSP-Verstöße und Skriptfehler", !befunde.fehler.length, befunde.fehler.join(" | "));
     g.pruefe("Keine Anfragen an andere Adressen", !befunde.fremd.length, befunde.fremd.join(", "));
     const falsch = server.protokoll.filter((a) => a.status !== 200 && a.status !== 0);

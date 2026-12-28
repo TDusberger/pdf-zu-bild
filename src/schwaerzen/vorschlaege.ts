@@ -3,7 +3,7 @@
 import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
 import { seitentextBauen, stelleZuRechtecken, type Glyphenbreite, type Schriftstil, type Seitentext, type Textelement } from "./text";
 import type { Fund, Modell } from "./modell";
-import { LADEFEHLER } from "./texte";
+import { LADEFEHLER, type Art } from "./texte";
 
 /** Nummern aus pdfjs.OPS. Der Import der ganzen Tabelle würde in der Startdatei landen; ein Test vergleicht die Werte. */
 export const OPS = { save: 10, restore: 11, setFont: 37, setGState: 9, showText: 44 };
@@ -41,7 +41,7 @@ interface Seitendaten { nr: number; ab: number; text: Seitentext; stile: Record<
  * zählt Personen je Aufruf neu (person:1, person:2 …). Seitenweise wäre „person:1“ auf jeder Seite jemand anderes,
  * und ein auf Seite 1 eingeführter Name würde auf Seite 2 ohne Anrede nicht wiedererkannt.
  */
-export async function vorschlaegeErmitteln(doc: PDFDocumentProxy, modell: Modell, melden: (text: string) => void, gilt: () => boolean): Promise<void> {
+export async function vorschlaegeErmitteln(doc: PDFDocumentProxy, modell: Modell, melden: (text: string) => void, gilt: () => boolean, art: Art = "medizin"): Promise<void> {
   melden("Wortlisten werden geladen");
   let erkennung: typeof import("personendaten-erkennung");
   try {
@@ -83,15 +83,15 @@ export async function vorschlaegeErmitteln(doc: PDFDocumentProxy, modell: Modell
   await new Promise((r) => setTimeout(r, 30)); // Meldung anzeigen, bevor die Erkennung den Hauptthread belegt
   if (!gilt()) return;
   const neu: Fund[] = [];
-  for (const f of erkennung.erkenneStufe1(gesamt)) {
+  for (const f of erkennung.erkenneStufe1(gesamt, { kontext: art })) {
     for (const s of seiten) {
       if (f.ende <= s.ab || f.start >= s.ab + s.text.text.length) continue;
       const rechtecke = stelleZuRechtecken(s.text, f.start - s.ab, f.ende - s.ab, s.stile, s.breite);
       if (!rechtecke.length) continue;
-      neu.push({ nr: s.nr, rechtecke, vorschlag: { typ: f.typ, begruendung: f.begruendung, entitaet: f.entitaet ?? `${f.typ}:${f.text}`, text: f.text.replace(/\s+/g, " "), stelle: f.start - s.ab } });
+      neu.push({ nr: s.nr, rechtecke, vorschlag: { typ: f.typ, begruendung: f.begruendung, entitaet: f.entitaet ?? `${f.typ}:${f.text}`, text: f.text.replace(/\s+/g, " "), sicherheit: f.sicherheit ?? "unsicher", stelle: f.start - s.ab } });
     }
   }
   modell.ohneText = ohneText;
   modell.mitFormular = mitFormular;
-  modell.fundeSetzen(neu);
+  modell.fundeSetzen(neu, art);
 }

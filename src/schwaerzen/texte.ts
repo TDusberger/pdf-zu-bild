@@ -1,6 +1,9 @@
 // Texte des Programmteils „Schwärzen“. Bewusst nicht in src/texte.ts: Dieser Teil wird erst mit der ersten
 // PDF geladen, die Startdateien sollen nicht wachsen.
-import type { ErsetzTyp } from "personendaten-erkennung";
+import type { ErsetzTyp, Sicherheit } from "personendaten-erkennung";
+
+/** Art des Dokuments, wirkt auf die Erkennung (Option kontext von personendaten-erkennung ab 1.4.0). */
+export type Art = "medizin" | "allgemein";
 
 /** Anzeigenamen der Typen aus personendaten-erkennung (ERSETZ_TYPEN), wie im Anonymitäts-Check (src/texte.ts, ARTEN).
  *  Bringt das Paket einen neuen Typ, scheitert tsc hier.
@@ -16,7 +19,16 @@ const TYPEN: Record<ErsetzTyp, string> = {
   BENUTZERNAME: "Benutzername", PASSWORT: "Passwort", SCHLUESSEL: "Zugangsschlüssel", IP_ADRESSE: "IP-Adresse", RECHNERNAME: "Rechnername",
   STATION: "Station", ZIMMER: "Zimmer", BERUF: "Beruf", ARBEITGEBER: "Arbeitgeber", PERSONENMERKMAL: "Persönliches Merkmal",
 };
-export const typName = (typ: string): string => TYPEN[typ as ErsetzTyp] ?? typ;
+/** In allgemeinen Dokumenten sind die meisten Personen PERSON: Dort heißt der Typ nur „Person“. */
+export const typName = (typ: string, art: Art = "medizin"): string => (art === "allgemein" && typ === "PERSON" ? "Person" : TYPEN[typ as ErsetzTyp] ?? typ);
+
+export const ART_TITEL = "Art des Dokuments";
+export const ARTEN: [Art, string][] = [["medizin", "Medizinisch (Vorgabe)"], ["allgemein", "Allgemein"]];
+export const ART_HINWEIS = "„Allgemein“ für Miet-, Schul-, Kunden- und Rechtssachen: Personen heißen dann „Person“. Eine Änderung sucht neu, " +
+  "Ihre Entscheidungen bleiben.";
+/** Sicherheit eines Vorschlags im Klartext (Tooltip und Vorlesen) */
+export const SICHERHEIT: Record<Sicherheit, string> = { sicher: "sicher", wahrscheinlich: "wahrscheinlich", unsicher: "unsicher" };
+export const unsicherZahl = (n: number): string => (n ? `, davon ${n} unsicher` : "");
 
 export const OHNE_TEXT = "Keine Textebene – nur Schwärzen von Hand möglich";
 export const MIT_FORMULAR = "Formularfelder und Textanmerkungen werden nicht durchsucht – bitte von Hand schwärzen";

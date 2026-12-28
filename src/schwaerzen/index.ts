@@ -7,7 +7,7 @@ import { ctx2d, neuesCanvas } from "../bild";
 import { el, knopf } from "./dom";
 import { Editor, zuKasten } from "./editor";
 import { Modell } from "./modell";
-import { frage, gesamtstand, kachelKnopf, LADEFEHLER, MIT_FORMULAR, OHNE_TEXT, SUCHE_LAEUFT } from "./texte";
+import { frage, gesamtstand, kachelKnopf, LADEFEHLER, MIT_FORMULAR, OHNE_TEXT, SUCHE_LAEUFT, type Art } from "./texte";
 import { warnen, warnungSchliessen } from "./warnung";
 
 export interface Umgebung {
@@ -25,6 +25,8 @@ document.head.append(stil);
 
 interface Sitzung { u: Umgebung; modell: Modell; editor: Editor; seiten: Map<number, PDFPageProxy>; knoepfe: HTMLButtonElement[]; gesamt: HTMLElement; gesucht: boolean }
 let sitzung: Sitzung | null = null;
+/** Art des Dokuments: gilt bis zum Neuladen der Seite, auch für weitere PDFs, und wird nirgends gespeichert. */
+let art: Art = "medizin";
 
 /** Vorschau ohne Schwärzungen, angelegt beim ersten Schwärzen der Seite. */
 const roh = new WeakMap<HTMLCanvasElement, HTMLCanvasElement>();
@@ -66,7 +68,11 @@ export function starten(u: Umgebung): void {
   const modell = new Modell(() => aktualisieren());
   const s: Sitzung = {
     u, modell, seiten: new Map(), knoepfe: [], gesamt: el("p", "sw-warnung sw-gesamt"), gesucht: false,
-    editor: new Editor(u.doc, modell, () => void suchen(s), () => { if (sitzung === s && modell.suche === "laeuft") u.zeigeMeldung(SUCHE_LAEUFT); }),
+    editor: new Editor(u.doc, modell, () => void suchen(s), () => { if (sitzung === s && modell.suche === "laeuft") u.zeigeMeldung(SUCHE_LAEUFT); }, {
+      lesen: () => art,
+      // Neue Vorschläge mit der neuen Art; läuft gerade eine Suche, folgt die neue danach (siehe suchen)
+      setzen: (neu) => { art = neu; if (modell.suche !== "laeuft" && modell.suche !== "offen") void suchen(s); },
+    }),
   };
   sitzung = s;
 
@@ -88,12 +94,13 @@ async function suchen(s: Sitzung): Promise<void> {
   editor.fortschritt("");
   let dran = false;
   let fehler = false;
+  const mit = art;
   while (!dran && sitzung === s) {
     await u.aktion(async () => {
       dran = true;
       try {
         const { vorschlaegeErmitteln } = await import("./vorschlaege");
-        await vorschlaegeErmitteln(u.doc, modell, (t) => editor.fortschritt(t), () => sitzung === s);
+        await vorschlaegeErmitteln(u.doc, modell, (t) => editor.fortschritt(t), () => sitzung === s, mit);
       } catch (e) {
         if (sitzung !== s) return; // inzwischen andere PDF
         console.error(e);
@@ -106,6 +113,7 @@ async function suchen(s: Sitzung): Promise<void> {
     if (!dran) await new Promise((r) => setTimeout(r, 300)); // es wird noch gespeichert oder kopiert
   }
   if (sitzung !== s) return;
+  if (!fehler && art !== mit) return suchen(s); // Art wurde während der Suche geändert
   s.gesucht = true;
   aktualisieren();
   if (!editor.offen) u.zeigeMeldung(fehler ? modell.fehler : `Suche beendet. ${s.gesamt.textContent}`, fehler ? "fehler" : "ok", 8000);

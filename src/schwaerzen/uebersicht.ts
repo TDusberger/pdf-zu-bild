@@ -1,7 +1,7 @@
 // Übersicht der Vorschläge auf den geöffneten Seiten (rechte Leiste des Editors).
 import { el, knopf } from "./dom";
 import type { Eintrag, Modell } from "./modell";
-import { typName } from "./texte";
+import { typName as typNameMit, unsicherZahl } from "./texte";
 
 function seitenliste(liste: Eintrag[]): string {
   const nrn = [...new Set(liste.map((e) => e.nr))];
@@ -14,6 +14,8 @@ const offen = new Set<string>();
 export function uebersichtZeichnen(ziel: HTMLElement, modell: Modell): void {
   const merke = ziel.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.taste : undefined;
   ziel.textContent = "";
+  const typName = (t: string) => typNameMit(t, modell.art);
+  const unsicher = (l: Eintrag[]) => l.filter((e) => e.vorschlag?.sicherheit === "unsicher").length;
   const jeTyp = gruppieren(modell.vorschlaege(), (e) => e.vorschlag.typ);
   for (const [typ, stellen] of [...jeTyp].sort((a, b) => typName(a[0]).localeCompare(typName(b[0]), "de"))) {
     const an = stellen.filter((e) => e.aktiv).length;
@@ -21,7 +23,7 @@ export function uebersichtZeichnen(ziel: HTMLElement, modell: Modell): void {
     const d = el("details");
     d.open = offen.has(typ);
     d.addEventListener("toggle", () => void (d.open ? offen.add(typ) : offen.delete(typ)));
-    const kopf = el("summary", "", `${typName(typ)}: ${an} von ${stellen.length} geschwärzt`);
+    const kopf = el("summary", "", `${typName(typ)}: ${an} von ${stellen.length} geschwärzt${unsicherZahl(unsicher(stellen.filter((e) => e.aktiv)))}`);
     kopf.dataset.taste = `t${typ}`;
     d.append(kopf);
     for (const [entitaet, gleiche] of gruppieren(stellen, (e) => e.vorschlag.entitaet)) {
@@ -35,7 +37,7 @@ export function uebersichtZeichnen(ziel: HTMLElement, modell: Modell): void {
       haken.indeterminate = !haken.checked && alle.some((e) => e.aktiv);
       haken.addEventListener("change", () => modell.setzen(alle, haken.checked));
       const texte = [...new Set(gleiche.map((e) => e.vorschlag.text))].join(" / ");
-      label.append(haken, el("span", "", texte), el("small", "", `${alle.length} ${alle.length === 1 ? "Stelle" : "Stellen"}, ${seitenliste(alle)}`));
+      label.append(haken, el("span", "", texte), el("small", "", `${alle.length} ${alle.length === 1 ? "Stelle" : "Stellen"}, ${seitenliste(alle)}${alle.length === 1 ? (unsicher(alle) ? ", unsicher" : "") : unsicherZahl(unsicher(alle))}`));
       d.append(label);
     }
     const weg = knopf("Alle zurücknehmen", () => modell.setzen(stellen, false));
