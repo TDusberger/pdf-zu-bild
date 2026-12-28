@@ -8,7 +8,10 @@ import { join, relative } from "node:path";
 import { browserStarten, fixturesErzeugen, gruppe, PROJEKT, pngGroesse } from "./hilfen.mjs";
 import { routenAnwenden, routenAusVercelJson, serverStarten, VERCEL_JSON, WEB } from "./vercel-server.mjs";
 import { pruefsummePruefen } from "../src/gemeinsam/kopf/pruefsumme.mjs";
-import { liveApps } from "../src/gemeinsam/kopf/apps.ts";
+import { kategorienMitApps, liveApps } from "../src/gemeinsam/kopf/apps.ts";
+
+/** Kategorien mit sichtbaren Werkzeugen in der Reihenfolge aus apps.ts (leere entfallen) */
+const KATEGORIEN = kategorienMitApps().map((k) => k.kategorie.name.de);
 import { interneBegriffeZaehlen, quelltexteDurchsuchen } from "../scripts/interne-begriffe.mjs";
 
 export { WEB };
@@ -679,9 +682,9 @@ export async function ausfuehren() {
         aktuell: [...document.querySelectorAll('#werkzeuge-menue [aria-current="page"]')].map((a) => [a.getAttribute("href"), a.querySelector(".dk-menue__aktuell")?.textContent]),
         live: [...document.querySelectorAll("#werkzeuge-menue a.dk-menue__link")].map((a) => a.getAttribute("href")),
       }));
-      g.pruefe("Enter öffnet das Aufklappmenü: alle 6 Kategorien, „PDF zu Bild“ als aktuell markiert (aria-current=\"page\", „geöffnet“), alle fertigen Werkzeuge aus apps.ts verlinkt",
-        z.expanded === "true" && !z.hidden && JSON.stringify(menue.kategorien) === JSON.stringify(["Dokumente & PDF", "Datenschutz", "KI", "Bildschirm & Video", "Text & Daten", "IT am Arbeitsplatz"]) &&
-          JSON.stringify(menue.aktuell) === JSON.stringify([["https://pdf.dusberger.com", "geöffnet"]]) && JSON.stringify(menue.live) === JSON.stringify(liveApps().map((a) => a.url)), JSON.stringify({ z, menue }));
+      g.pruefe("Enter öffnet das Aufklappmenü: alle Kategorien in der Reihenfolge aus apps.ts (ohne leere), „PDF zu Bild“ als aktuell markiert (aria-current=\"page\", „geöffnet“), alle fertigen Werkzeuge aus apps.ts verlinkt",
+        z.expanded === "true" && !z.hidden && JSON.stringify(menue.kategorien) === JSON.stringify(KATEGORIEN) && JSON.stringify(KATEGORIEN) === '["Dokumente & PDF","Datenschutz","Bildschirm & Video","KI","Text & Daten"]' &&
+          JSON.stringify(menue.aktuell) === JSON.stringify([["https://pdf.dusberger.com", "geöffnet"]]) && JSON.stringify(menue.live) === JSON.stringify(kategorienMitApps().flatMap((k) => k.live.map((a) => a.url))), JSON.stringify({ z, menue }));
       await pg.keyboard.press("Escape");
       z = await auf();
       g.pruefe("Escape schließt das Aufklappmenü und gibt den Fokus an „Werkzeuge“ zurück", z.expanded === "false" && z.hidden && z.fokus === "werkzeuge-knopf", JSON.stringify(z));
@@ -712,10 +715,10 @@ export async function ausfuehren() {
         schema: d.querySelectorAll("[data-farbschema-wahl]").length,
         kategorien: d.querySelectorAll(".dk-menue__kategorie").length,
         aktuell: [...d.querySelectorAll('[aria-current="page"]')].map((a) => a.getAttribute("href")) }));
-      g.pruefe("„Menü“ öffnet das helle Vollbild-Menü (role=dialog, aria-modal, Fokus auf „Schließen“, Seite scrollt nicht): Start, Werkzeuge, Quellcode, Über mich, Kontakt, 6 Kategorien, PDF zu Bild aktuell, kein Hell/Dunkel, keine Sprachwahl",
+      g.pruefe("„Menü“ öffnet das helle Vollbild-Menü (role=dialog, aria-modal, Fokus auf „Schließen“, Seite scrollt nicht): Start, Werkzeuge, Quellcode, Über mich, Kontakt, alle Kategorien, PDF zu Bild aktuell, kein Hell/Dunkel, keine Sprachwahl",
         m.expanded === "true" && !m.hidden && m.fokus === "Schließen" && m.scroll === "hidden" && dialog.rolle === "dialog" && dialog.modal === "true" && dialog.voll &&
           JSON.stringify(dialog.haupt) === JSON.stringify([["Start", "https://www.dusberger.com/"], ["Werkzeuge", "https://www.dusberger.com/#werkzeuge"], ["Quellcode", "https://github.com/TDusberger/pdf-zu-bild"], ["Über mich", "https://www.dusberger.com/#ueber"], ["Kontakt", "https://www.dusberger.com/#kontakt"]]) &&
-          dialog.sprache === 0 && dialog.schema === 0 && dialog.hg === "rgb(242, 243, 242)" && dialog.kategorien === 6 && JSON.stringify(dialog.aktuell) === JSON.stringify(["https://pdf.dusberger.com"]),
+          dialog.sprache === 0 && dialog.schema === 0 && dialog.hg === "rgb(242, 243, 242)" && dialog.kategorien === KATEGORIEN.length && JSON.stringify(dialog.aktuell) === JSON.stringify(["https://pdf.dusberger.com"]),
         JSON.stringify({ m, dialog }));
       await pg.focus("#vollmenue [data-menue-zu]");
       const fokusFolge = [];
