@@ -831,19 +831,14 @@ export async function ausfuehren() {
       const { abstand, art } = ENGE_SEITEN[i];
       const wo = (rahmen) => `${art} ${abstand} pt ${rahmen ? "mit" : "ohne"} Rahmen`;
       for (const rahmen of [true, false]) engeTabelle(i, rahmen).forEach(([name, pnr, fnr], z) => {
-        if (z === 1) {
-          // Zeile 2 (letzte Zellen leer): Das Paket nimmt die Nummer nach dem Namen auch in 1.3.1 als Patientennummer.
-          // Hier zählt nur, dass sie vorgeschlagen wird; der Typ steht im Bericht.
-          if (!/NUMMER$/.test(typ(pnr))) falsch.push(`${wo(rahmen)} ${pnr}: ${typ(pnr)}`);
-          endeLeer.add(typ(pnr));
-          return;
-        }
+        // Zeile 2 (letzte Zellen leer): Seit 1.4.1 geht der Spaltenkopf vor „Nummer nach dem Namen“ (Nr. 20)
+        if (z === 1) endeLeer.add(typ(pnr));
         if (z === 2) { // Zeile mit nur einer gefüllten Zelle: Wert gehört laut Paket zu keiner Spalte, bleibt aber Person
           if (!/^(PATIENT|PERSON|ANGEHOERIGER|PERSONAL)$/.test(typ(name))) falsch.push(`${wo(rahmen)} ${name}: ${typ(name)}`);
           halbleer.add(typ(name));
           return;
         }
-        // Zeilen 1, 4 und 5 – die beiden letzten nach der halbleeren Zeile (personendaten-erkennung Nr. 18, ab 1.3.1)
+        // Zeilen 1, 2, 4 und 5 – die beiden letzten nach der halbleeren Zeile (personendaten-erkennung Nr. 18, ab 1.3.1)
         for (const [wert, soll] of [[pnr, "PERSONALNUMMER"], [fnr, "FALLNUMMER"]]) if (wert && typ(wert) !== soll) falsch.push(`${wo(rahmen)} ${wert}: ${typ(wert)}`);
       });
       // Jedes Element steht an seiner Stelle, sein Rechteck auf seinen Textkoordinaten
@@ -855,7 +850,7 @@ export async function ausfuehren() {
         if (st.text.slice(s.start, s.start + e.str.length) !== e.str || !sitzt) verrutscht.push(`S. ${i + 1} „${e.str}“`);
       }
     }
-    g.pruefe("Enge Tabellen (Word, Excel; 6, 10, 20 pt; mit und ohne Rahmen): Nummern mit dem Typ ihrer Spalte, auch nach einer Zeile mit nur einer gefüllten Zelle und nach leerer Mitte",
+    g.pruefe("Enge Tabellen (Word, Excel; 6, 10, 20 pt; mit und ohne Rahmen): Nummern mit dem Typ ihrer Spalte, auch nach einer Zeile mit nur einer gefüllten Zelle, nach leerer Mitte und mit leeren Zellen am Ende",
       !falsch.length, falsch.join(" | ") || `12 Tabellen; halbleere Zeile: ${[...halbleer]}; letzte Zellen leer: ${[...endeLeer]}`);
     g.pruefe("Enge Tabellen: kein Platzhalter im Seitentext, jedes Element und sein Rechteck sitzen an ihrer Stelle",
       platzhalter === 0 && elemente > 200 && !verrutscht.length, verrutscht.join(" | ") || `${elemente} Elemente`);
@@ -964,7 +959,7 @@ export async function ausfuehren() {
       typName("ADRESSE") === "Straße, Postfach" && typName("AUFTRAGSNUMMER") === "Auftrags- oder Labornummer" && typName("PATIENT") === "Person (Patient, Betroffene)"
       && ["ANGEHOERIGER", "ARZT", "PFLEGE", "PERSONAL", "PERSON"].every((t) => typName(t).startsWith("Person (")));
     const paket = JSON.parse(readFileSync(join(PROJEKT, "node_modules/personendaten-erkennung/package.json"), "utf8")).version;
-    g.pruefe("personendaten-erkennung installiert in Version 1.4.0", paket === "1.4.0", paket);
+    g.pruefe("personendaten-erkennung installiert in Version 1.4.2", paket === "1.4.2", paket);
     const quelle = readFileSync(join(PROJEKT, "src/schwaerzen/vorschlaege.ts"), "utf8");
     const ops = [...quelle.match(/OPS = \{([^}]*)\}/)[1].matchAll(/(\w+): (\d+)/g)];
     g.pruefe("OPS-Nummern stimmen mit der installierten pdf.js-Version überein", ops.length === 5 && ops.every(([, k, v]) => PDFJS_OPS[k] === Number(v)));

@@ -147,3 +147,10 @@ Angeregt durch den Nachtrag „Wechsel zwischen PDFs“ im Bericht des Anonymit�
 **Bekannte Grenze:** Ein Wert allein in der ersten Spalte bekommt weiter keinen Tabulator danach, wie in den anderen beiden Werkzeugen.
 
 **Ergebnis:** `npm test` ergibt 298 bestanden und 0 fehlgeschlagen, `npm run check` ist grün. Die Startdateien sind gleich groß geblieben (Start-JavaScript 458.655 Byte), weil `text.ts` erst mit dem Schwärzen geladen wird.
+
+## Nachtrag: personendaten-erkennung v1.4.2 (29.12.2026)
+
+- **Umstellung:** `npm install github:TDusberger/personendaten-erkennung#v1.4.2` hat package.json und die Sperrdatei auf 1.4.2 gesetzt (Commit a340069). Der Versionstest prüft jetzt 1.4.2. Die README nennt die Version.
+- **Keine neuen Typen:** Die neuen Spaltenköpfe gehören zu bestehenden Typen oder haben keinen. Jeder Typ hat weiter eine Bezeichnung.
+- **Nr. 20 wirkt hier:** In den engen Tabellen ist die Nummer in der Zeile mit leeren Zellen am Ende jetzt eine Personalnummer statt einer Patientennummer. Die Ausnahme im Test ist aufgehoben: Alle Nummern der zwölf Tabellen müssen den Typ ihrer Spalte haben.
+- **Ergebnis:** `npm test` ergibt 298 bestanden und 0 fehlgeschlagen. Die Startdateien sind gleich groß geblieben, die nachgeladenen Wortlisten wachsen um rund 2 KB.
