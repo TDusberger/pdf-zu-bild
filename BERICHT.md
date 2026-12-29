@@ -126,3 +126,24 @@ Angeregt durch den Nachtrag „Wechsel zwischen PDFs“ im Bericht des Anonymit�
 **Größe:** Die Start-JavaScript-Datei wächst um 373 Byte (458.282 → 458.655), weil `pdf.ts` und `main.ts` zum Startcode gehören. `index.html` und Start-CSS sind unverändert.
 
 **Laufzeit:** `npm test` dauert mit der vierten Gruppe weiter rund 50 s. Die neue Gruppe öffnet höchstens fünf Seiten zugleich und legt ihre Testdateien unter `tests/.tmp/fixtures/wechsel` an, darunter die 29 MB große langsame PDF.
+
+## Nachtrag: Leere Tabellenzellen im Seitentext (Nr. 19 an der Ursache, 29.12.2026)
+
+**Regel:** `seitentextBauen` in `src/schwaerzen/text.ts` folgt jetzt derselben Regel wie der Anonymisierer (`src/einlesen/zeilen.ts`, Commit c8769e6) und der Anonymitäts-Check (`src/format/spalten.ts`, Commit 9041267). Die Herkunft steht im Kommentar in `tabellenFinden`.
+- **Tabulatoren für leere Zellen:** Sie gibt es nur in Tabellen mit Kopf, mindestens drei Spalten und mindestens zwei Zeilen darunter. Vor jeder Zelle steht dann ein Tabulator je Spalte davor (`⇥⇥4712003`), leere Zellen am Zeilenende entfallen.
+- **Kopf wie dort:** jede Spalte belegt, höchstens 30 Zeichen und drei Wörter, keine langen Zahlen, kein „@“ und kein „:“ am Ende. Bisher galten bis zu 40 Zeichen ohne Grenze für die Wörter.
+- **Feldzeile:** Eine Zeile wie „Summe:“ beendet eine Tabelle mit Kopf.
+- **Tabulator in einer Zelle:** Läge ein Tabulator der Textebene in einer Zelle, ist es keine Tabelle. Bisher wurde er zum Leerzeichen, oder er schob in Tabellen mit Kopf die folgenden Zellen eine Spalte weiter.
+- **Übrige Tabellen:** Sie ergeben den Text wie bisher. Was pdf-zu-bild schon vorher konnte, bleibt: Zellen teilen, die pdf.js zusammenfasst, und Zellen zusammensetzen, die Word Zelle für Zelle schreibt.
+
+**Zeichengleich:** Alle 97 bisherigen Testseiten ergeben denselben Text wie vorher, Zeichen für Zeichen. Dazu gehören die Test-PDFs aus `tests/.tmp/fixtures` und die 17 PDFs aus LibreOffice (Word, Excel, Gegenproben ohne Tabelle). pdf-zu-bild setzte schon vorher einen Tabulator je Spalte. Die Regel schränkt dies nur ein, die bisherigen Tabellen erfüllen sie alle.
+
+**Test** (Abschnitt „Leere Zellen“ in `tests/schwaerzen.test.mjs`, 4 Prüfungen):
+- **Neue PDF:** Zwei Tabellen mit fünf Spalten (Name, Personalnummer, Fallnummer, Station, Bemerkung), einmal wie Word (11 pt, 10 pt Abstand, Rahmen) und einmal wie Excel (10 pt, 6 pt Abstand, Zahlen rechtsbündig, ohne Rahmen). Fünf der acht Zeilen haben nur eine oder zwei gefüllte Zellen, oft am Zeilenanfang leer.
+- **Richtige Spalte, richtige Art:** Alle 30 Werte stehen in ihrer Spalte und werden als sicherer Vorschlag mit der Art ihrer Spalte gefunden, als Person (Patient, Betroffene), Personalnummer, Fallnummer oder Station. Ein Beispiel ist „3B“ allein in der Spalte Station.
+- **Lage:** Jedes Rechteck ist genau das, das sich für sein Element allein ergibt, ohne die Tabulatoren davor. Im gespeicherten PNG (100 dpi) sind alle 9.408 Tintenpixel der Namen, Nummern und Stationen reines Schwarz.
+- **Gegenproben aus Textelementen:** zwei Spalten, ein Tabulator in einer Zelle, eine Feldzeile, ein Kopf mit nur einer Zeile darunter. Dort gibt es keine Tabulatoren für leere Zellen. Bei Kopf und zwei Zeilen gibt es sie. Die alte Fassung ergibt in drei dieser fünf Fälle einen anderen Text, etwa `⇥4712202` bei zwei Spalten.
+
+**Bekannte Grenze:** Ein Wert allein in der ersten Spalte bekommt weiter keinen Tabulator danach, wie in den anderen beiden Werkzeugen.
+
+**Ergebnis:** `npm test` ergibt 298 bestanden und 0 fehlgeschlagen, `npm run check` ist grün. Die Startdateien sind gleich groß geblieben (Start-JavaScript 458.655 Byte), weil `text.ts` erst mit dem Schwärzen geladen wird.

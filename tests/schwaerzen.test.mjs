@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { getDocument, OPS as PDFJS_OPS } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { browserStarten, gruppe, PROJEKT, TMP } from "./hilfen.mjs";
 import { dunkel, durchgesickert, gleich, nurSchwarz, pngLesen, schwarz, zugeschnitten } from "./png.mjs";
-import { ANGABEN, ARZTBRIEF_FREI, druckPdfs, ENGE_SEITEN, MIETE, engeTabelle, handPdf, TABELLE, TABELLE_ZUSATZ } from "./schwaerzen-pdf.mjs";
+import { ANGABEN, ARZTBRIEF_FREI, druckPdfs, ENGE_SEITEN, LEERE_ARTEN, MIETE, engeTabelle, handPdf, leereTabelle, TABELLE, TABELLE_ZUSATZ } from "./schwaerzen-pdf.mjs";
 import { bedienungsMaengel } from "./schwaerzen-maengel.mjs";
 import { serverStarten } from "./vercel-server.mjs";
 
@@ -796,6 +796,22 @@ export async function ausfuehren() {
     await zu();
   }
 
+  // Glyphenbreiten aus der Operatorliste, wie src/schwaerzen/vorschlaege.ts sie misst (hier ohne Ersatzschrift)
+  const breitenVon = async (seite) => {
+    const { fnArray, argsArray } = await seite.getOperatorList();
+    const m = new Map(), stapel = [];
+    let schrift = "";
+    fnArray.forEach((fn, i) => {
+      const a = argsArray[i];
+      if (fn === PDFJS_OPS.save) stapel.push(schrift);
+      else if (fn === PDFJS_OPS.restore) schrift = stapel.pop() ?? schrift;
+      else if (fn === PDFJS_OPS.setFont) schrift = a[0];
+      else if (fn === PDFJS_OPS.setGState) { for (const [k, v] of a[0]) if (k === "Font") schrift = v[0]; }
+      else if (fn === PDFJS_OPS.showText) for (const z of a[0]) if (typeof z === "object" && z?.unicode && typeof z.width === "number") m.set(`${schrift}\n${z.unicode}`, z.width);
+    });
+    return (s, z) => m.get(`${s}\n${z}`);
+  };
+
   // ---------- Enge Tabellen wie aus Word und Excel: Spalten, leere Zellen, Lage der Schwärzungen ----------
   async function engeTabellen() {
     // Seitentext und Erkennung direkt in Node, wie im Browser (src/schwaerzen/text.ts ohne DOM)
@@ -806,21 +822,6 @@ export async function ausfuehren() {
     const falsch = [], verrutscht = [];
     let platzhalter = 0, elemente = 0;
     const halbleer = new Set(), endeLeer = new Set();
-    // Glyphenbreiten aus der Operatorliste, wie src/schwaerzen/vorschlaege.ts sie misst (hier ohne Ersatzschrift)
-    const breitenVon = async (seite) => {
-      const { fnArray, argsArray } = await seite.getOperatorList();
-      const m = new Map(), stapel = [];
-      let schrift = "";
-      fnArray.forEach((fn, i) => {
-        const a = argsArray[i];
-        if (fn === PDFJS_OPS.save) stapel.push(schrift);
-        else if (fn === PDFJS_OPS.restore) schrift = stapel.pop() ?? schrift;
-        else if (fn === PDFJS_OPS.setFont) schrift = a[0];
-        else if (fn === PDFJS_OPS.setGState) { for (const [k, v] of a[0]) if (k === "Font") schrift = v[0]; }
-        else if (fn === PDFJS_OPS.showText) for (const z of a[0]) if (typeof z === "object" && z?.unicode && typeof z.width === "number") m.set(`${schrift}\n${z.unicode}`, z.width);
-      });
-      return (s, z) => m.get(`${s}\n${z}`);
-    };
     for (let i = 0; i < ENGE_SEITEN.length; i++) {
       const seite = await doc.getPage(i + 1), inhalt = await seite.getTextContent(), breite = await breitenVon(seite);
       const st = seitentextBauen(inhalt.items.filter((x) => "str" in x), breite);
@@ -878,6 +879,79 @@ export async function ausfuehren() {
     await Promise.all([a.zu(), b.zu()]);
   }
 
+  // ---------- Leere Tabellenzellen (Nr. 19 an der Ursache): Regel wie im Anonymisierer und im Anonymitäts-Check ----------
+  async function leereZellen() {
+    const { seitentextBauen, stelleZuRechtecken } = await import("../src/schwaerzen/text.ts");
+    const erkennung = await import("personendaten-erkennung");
+    await erkennung.ladeWoerterbuecher();
+    const doc = await getDocument({ data: new Uint8Array(readFileSync(pdf.leere)), verbosity: 0 }).promise;
+    const seite = await doc.getPage(1), inhalt = await seite.getTextContent(), breite = await breitenVon(seite);
+    const st = seitentextBauen(inhalt.items.filter((x) => "str" in x), breite);
+    const funde = erkennung.erkenneStufe1(st.text);
+    const zeilen = st.text.split("\n");
+    const falsch = [], verrutscht = [];
+    let werte = 0;
+    for (const k of [0, 1]) leereTabelle(k).forEach((zeile, r) => zeile.forEach((w, s) => {
+      if (w === null || s === 4) return; // Bemerkungen sind keine Angaben
+      werte++;
+      const wo = `${k ? "Excel" : "Word"} Zeile ${r + 1} „${w}“`;
+      // Richtige Spalte: so viele Tabulatoren davor, wie die Spalte Nummer hat (Zelle genau gleich dem Wert)
+      const z = zeilen.find((x) => x.split("\t").includes(w));
+      if (!z || z.split("\t").indexOf(w) !== s) falsch.push(`${wo}: Spalte ${z ? z.split("\t").indexOf(w) : "–"} statt ${s} (${JSON.stringify(z)})`);
+      // Richtige Art
+      const start = st.text.indexOf(z) + z.split("\t").slice(0, s).join("\t").length + (s ? 1 : 0);
+      const f = funde.find((x) => x.start <= start && x.ende >= start + w.length);
+      if (f?.typ !== LEERE_ARTEN[s] || f?.sicherheit === "unsicher") falsch.push(`${wo}: ${f ? `${f.typ} (${f.sicherheit})` : "kein Vorschlag"} statt ${LEERE_ARTEN[s]}`);
+      if (!f) return;
+      // Lage: dasselbe Rechteck wie für das Element allein, ohne die Tabulatoren davor
+      const stueck = st.stuecke.find((x) => x.start <= f.start && x.start + x.element.str.length >= f.ende);
+      const r1 = stelleZuRechtecken(st, f.start, f.ende, inhalt.styles, breite);
+      const r0 = stueck && stelleZuRechtecken({ text: stueck.element.str, stuecke: [{ ...stueck, start: 0 }] }, f.start - stueck.start, f.ende - stueck.start, inhalt.styles, breite);
+      if (!stueck || st.text.slice(stueck.start, stueck.start + stueck.element.str.length) !== stueck.element.str || JSON.stringify(r1) !== JSON.stringify(r0) || r1.length !== 1)
+        verrutscht.push(`${wo}: ${JSON.stringify(r1)} statt ${JSON.stringify(r0)}`);
+    }));
+    g.pruefe("Leere Zellen (Word 10 pt mit Rahmen, Excel 6 pt ohne): jeder Wert in seiner Spalte (ein Tabulator je Spalte davor, auch am Zeilenanfang) und mit der Art seiner Spalte, sicher",
+      werte === 30 && !falsch.length, falsch.join(" | ") || `${werte} Werte, ${funde.length} Vorschläge`);
+    g.pruefe("Leere Zellen: Text → Koordinaten unverändert, jedes Rechteck genau wie für sein Element ohne Tabulatoren davor",
+      werte === 30 && !verrutscht.length, verrutscht.join(" | ") || `${st.stuecke.length} Elemente`);
+
+    // Gegenproben aus Textelementen (10 pt, Glyphen 0,5 breit): Hier gilt die Regel nicht, Text wie im Anonymisierer
+    const el = (zeilen) => zeilen.flatMap((z, i) => z.filter(Boolean).map(([str, x]) => ({ str, dir: "ltr", width: str.length * 5, height: 10,
+      transform: [10, 0, 0, 10, x, 800 - i * 14], fontName: "F", hasEOL: false })));
+    const kopf = [["Name", 50], ["Personalnummer", 200], ["Fallnummer", 350]];
+    const faelle = [
+      ["Zwei Spalten: kein Tabulator vor dem Wert in der zweiten", [[["Name", 50], ["Fallnummer", 250]], [["Ludwig Brandstätter", 50], ["4712201", 250]], [null, ["4712202", 250]], [["Klara Birkenfeld", 50], ["4712203", 250]]],
+        "Name\tFallnummer\nLudwig Brandstätter\t4712201\n4712202\nKlara Birkenfeld\t4712203"],
+      ["Tabulator läge in einer Zelle: keine Tabelle", [kopf, [["Klara", 50], ["Birkenfeld", 110], ["4712302", 350]], [["Ludwig Brandstätter", 50], ["560411", 200], ["4712301", 350]], [["Paula Eschenbach", 50], ["560412", 200], ["4712303", 350]], [null, null, ["4712304", 350]]],
+        "Name\tPersonalnummer\tFallnummer\nKlara\tBirkenfeld\t4712302\nLudwig Brandstätter\t560411\t4712301\nPaula Eschenbach\t560412\t4712303\n4712304"],
+      ["Feldzeile beendet die Tabelle", [kopf, [["Ludwig Brandstätter", 50], ["560511", 200], ["4712501", 350]], [["Klara Birkenfeld", 50], ["560512", 200], ["4712502", 350]], [["Summe:", 50], ["2", 350]], [null, null, ["4712504", 350]]],
+        "Name\tPersonalnummer\tFallnummer\nLudwig Brandstätter\t560511\t4712501\nKlara Birkenfeld\t560512\t4712502\nSumme:\t2\n4712504"],
+      ["Kopf mit nur einer Zeile darunter: kein Tabulator für die leere erste Zelle", [kopf, [null, ["560711", 200], ["4712701", 350]]],
+        "Name\tPersonalnummer\tFallnummer\n560711\t4712701"],
+      ["Kopf und zwei Zeilen: Tabulatoren für leere Zellen", [kopf, [["Ludwig Brandstätter", 50], ["560611", 200], ["4712601", 350]], [null, null, ["4712602", 350]]],
+        "Name\tPersonalnummer\tFallnummer\nLudwig Brandstätter\t560611\t4712601\n\t\t4712602"],
+    ];
+    const abweichend = faelle.flatMap(([name, z, soll]) => {
+      const t = seitentextBauen(el(z), () => 500);
+      const passt = t.stuecke.every((s) => t.text.slice(s.start, s.start + s.element.str.length) === s.element.str);
+      return t.text === soll && passt ? [] : [`${name}: ${JSON.stringify(t.text)}`];
+    });
+    g.pruefe("Leere Zellen, Gegenproben: zwei Spalten, Tabulator in einer Zelle, Feldzeile, Kopf mit einer Zeile ohne Tabulatoren für leere Zellen; Kopf mit zwei Zeilen mit",
+      !abweichend.length, abweichend.join(" | "));
+
+    // Im Browser: alle Namen, Nummern und Stationen im gespeicherten Bild vollständig schwarz
+    const [a, b] = await Promise.all([kontext(), kontext()]);
+    await Promise.all([laden(a.p, pdf.leere, 1), laden(b.p, pdf.leereNur, 1)]);
+    await Promise.all([einstellen(a.p, 100, false), einstellen(b.p, 100, false)]);
+    await vorschlagen(a.p, true);
+    await a.p.click(".sw-fertig");
+    const [bild, nur] = await Promise.all([speichern(a.p, 1), speichern(b.p, 1)]);
+    const d = durchgesickert(bild, nur);
+    g.pruefe("Leere Zellen, PNG 100 dpi: alle Tintenpixel der Namen, Nummern und Stationen sind reines Schwarz",
+      d.gleichGross && d.tinte >= 100 && !d.offen, `${d.offen} von ${d.tinte} Pixeln offen`);
+    await Promise.all([a.zu(), b.zu()]);
+  }
+
   try {
     // Jeder Typ des Pakets hat eine eigene Bezeichnung (tsc prüft das schon über Record<ErsetzTyp, string>; hier zur Laufzeit)
     const { ERSETZ_TYPEN } = await import("personendaten-erkennung");
@@ -904,7 +978,7 @@ export async function ausfuehren() {
       lauf("Nachladen", nachladen),
     ]);
     await Promise.all([lauf("Fehlerfall", fehlerfall), lauf("Unterbrechen", unterbrechen), lauf("Ränder", raender), lauf("Lebenslauf", lebenslauf), lauf("Ohne Funde", ohneFunde), lauf("Warnung", warnung)]);
-    await Promise.all([lauf("Tabelle", tabelle), lauf("Enge Tabellen", engeTabellen), lauf("Sicherheit", sicherheit)]);
+    await Promise.all([lauf("Tabelle", tabelle), lauf("Enge Tabellen", engeTabellen), lauf("Sicherheit", sicherheit), lauf("Leere Zellen", leereZellen)]);
     g.pruefe("Keine CSP-Verstöße und Skriptfehler", !befunde.fehler.length, befunde.fehler.join(" | "));
     g.pruefe("Keine Anfragen an andere Adressen", !befunde.fremd.length, befunde.fremd.join(", "));
     const falsch = server.protokoll.filter((a) => a.status !== 200 && a.status !== 0);

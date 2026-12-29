@@ -90,7 +90,10 @@ function zeilenBilden(elemente: Textelement[]): Zeile[] {
   return zeilen;
 }
 
-/** Tabelle über aufeinanderfolgende Zeilen: Spaltengrenzen (x-Bereiche ohne Text) und ob die erste Zeile ein Kopf ist. */
+/**
+ * Tabelle über aufeinanderfolgende Zeilen: Spaltengrenzen (x-Bereiche ohne Text). kopf: Die Regel für leere Zellen gilt
+ * (Kopf, mindestens drei Spalten und zwei Zeilen darunter), dann steht vor jeder Zelle ein Tabulator je Spalte.
+ */
 interface Tabelle { von: number; bis: number; grenzen: [number, number][]; kopf: boolean }
 
 /** Freie x-Bereiche minus die Ausdehnung der Teile einer Zeile; zu schmale Reste fallen weg. */
@@ -126,6 +129,16 @@ function bestaetigt(zeilen: Zeile[], [a, b]: [number, number]): boolean {
 
 const spalteVon = (grenzen: [number, number][], t: Teil) => grenzen.filter(([, b]) => b <= t.links + 0.5).length;
 
+/** Kopf: jede Spalte belegt, kurze Bezeichnungen statt Werte (kein Formular „Name:⇥…“, keine Anschrift mit Hausnummer). */
+function istKopf(z: Zeile, grenzen: [number, number][]): boolean {
+  return Array.from({ length: grenzen.length + 1 }, (_, s) => z.teile.filter((t) => spalteVon(grenzen, t) === s).map((t) => t.e.str).join(" ").replace(/\s+/g, " ").trim())
+    .every((k) => k && k.length <= 30 && k.split(" ").length <= 3 && !/\d{3,}|@|:$/.test(k));
+}
+
+/** Läge ein Tabulator der Textebene (große Lücke, siehe zeilenBilden) innerhalb einer Zelle? */
+const tabInZelle = (zeilen: Zeile[], grenzen: [number, number][]) => zeilen.some((z) =>
+  z.teile.some((t, k) => k > 0 && t.trenner === "\t" && spalteVon(grenzen, t) === spalteVon(grenzen, z.teile[k - 1])));
+
 /**
  * Sucht Tabellen: Zeilen, in denen dieselben x-Bereiche frei bleiben. So werden auch Spalten erkannt, deren
  * Abstand in einer Zeile kleiner als ein Tabulator ist (enge Spalten in Word und Excel, rechtsbündige Zahlen).
@@ -154,11 +167,20 @@ function tabellenFinden(zeilen: Zeile[]): Tabelle[] {
     // In einer Tabelle zählt auch eine Lücke der ersten Zeile, die in allen Zeilen frei bleibt (Spalte, deren Zellen
     // erst später in der Textebene stehen, z. B. umbrochene Zellen aus Excel)
     const grenzen = frei.filter((g) => bestaetigt(block, g) || block.length >= 3).sort((p, q) => p[0] - q[0]);
-    // Kopf: jede Spalte belegt, Bezeichnungen statt Werte (kein Formular „Name:⇥…“)
-    const zellen = Array.from({ length: grenzen.length + 1 }, (_, s) => start.teile.filter((t) => spalteVon(grenzen, t) === s).map((t) => t.e.str).join(" ").trim());
-    const kopf = zellen.every((k) => k && k.length <= 40 && !/\d{3,}|@|:$/.test(k));
-    aus.push({ von: i, bis: j, grenzen, kopf });
-    i = j - 1;
+    // Regel für leere Zellen wie im Anonymisierer (src/einlesen/zeilen.ts, Commit c8769e6) und im Anonymitäts-Check
+    // (src/format/spalten.ts, Commit 9041267), die sie aus dieser Datei übernommen und erweitert haben:
+    // - Ein Tabulator je Spalte, auch für leere Zellen, nur in Tabellen mit Kopf, mindestens drei Spalten und
+    //   mindestens zwei Zeilen darunter. Eine Feldzeile („Gesamtbetrag:“) beendet eine solche Tabelle.
+    // - Läge ein Tabulator der Textebene in einer Zelle (Spalten nicht untereinander, z. B. Text mit Tabstopps), ist es
+    //   keine Tabelle.
+    // - Alle übrigen Tabellen ergeben den Text wie bisher, Zeichen für Zeichen.
+    if (tabInZelle(block, grenzen)) continue;
+    const mitKopf = grenzen.length >= 2 && istKopf(start, grenzen);
+    const feld = mitKopf ? block.findIndex((z, k) => k > 0 && z.teile.some((t) => /:\s*$/.test(t.e.str))) : -1;
+    const kopf = mitKopf && (feld > 0 ? feld : block.length) >= 3;
+    const bis = kopf && feld > 0 ? i + feld : j;
+    aus.push({ von: i, bis, grenzen, kopf });
+    i = bis - 1;
   }
   return aus;
 }
@@ -270,9 +292,10 @@ function zellenTrennen(elemente: Textelement[], breite?: Glyphenbreite): Textele
 
 /**
  * Setzt die Textelemente zu einem Text zusammen. Zeilen enden mit „\n“, Tabellenzellen sind durch Tabulatoren
- * getrennt. In Tabellen mit Kopf steht vor jeder Zelle ein Tabulator je Spalte davor, auch wenn Zellen dazwischen leer
- * sind („Name⇥⇥4711882“); leere Zellen am Zeilenende entfallen. Platzhalter gibt es nicht (personendaten-erkennung
- * ab 1.3.1 wertet Zeilen mit nur einer gefüllten Zelle selbst richtig aus).
+ * getrennt. In Tabellen mit Kopf, mindestens drei Spalten und zwei Zeilen darunter steht vor jeder Zelle ein Tabulator
+ * je Spalte davor, auch wenn Zellen davor leer sind („Name⇥⇥4711882“, „⇥⇥4C“); leere Zellen am Zeilenende entfallen.
+ * Regel wie im Anonymisierer und im Anonymitäts-Check (siehe tabellenFinden). Tabulatoren stehen nur zwischen den
+ * Elementen, die Zuordnung Text → Element (stuecke) bleibt dadurch genau.
  */
 export function seitentextBauen(elemente: Textelement[], breite?: Glyphenbreite): Seitentext {
   // Zusammengesetzte Zeilen nur behalten, wenn sie in einer Tabelle stehen; sonst wie in der Textebene
@@ -307,7 +330,7 @@ export function seitentextBauen(elemente: Textelement[], breite?: Glyphenbreite)
       }
       return;
     }
-    z.teile.forEach((t, k) => anhaengen(t, !k ? "" : spalte[k] !== spalte[k - 1] ? "\t" : t.trenner === "\t" ? " " : t.trenner));
+    z.teile.forEach((t, k) => anhaengen(t, !k ? "" : spalte[k] !== spalte[k - 1] ? "\t" : t.trenner));
   });
   return { text, stuecke };
 }

@@ -79,6 +79,36 @@ function engeSeite({ abstand, art }, seite, nur) {
     <h1>Belegungsliste (${art === "excel" ? "wie Excel" : "wie Word"}, ${abstand} pt)</h1><p>Mit Rahmenlinien:</p>${tabelle(true)}<p>Ohne Rahmenlinien:</p>${tabelle(false)}`;
 }
 
+// Leere Zellen (Nr. 19 an der Ursache): fünf Spalten, viele Zeilen mit nur einer oder zwei gefüllten Zellen, auch
+// leere Zellen am Zeilenanfang. Einmal wie Word (11 pt, 10 pt Abstand, Rahmen), einmal wie Excel (10 pt, 6 pt Abstand,
+// Zahlen rechtsbündig, ohne Rahmen). Alle Werte erfunden und je Tabelle verschieden.
+export const LEERE_SPALTEN = ["Name", "Personalnummer", "Fallnummer", "Station", "Bemerkung"];
+/** Art je Spalte, wie personendaten-erkennung sie mit dem Kopf vergibt; null = kein Vorschlag erwartet. */
+export const LEERE_ARTEN = ["PATIENT", "PERSONALNUMMER", "FALLNUMMER", "STATION", null];
+export function leereTabelle(k) {
+  const p = (n) => String(560000 + k * 1000 + n * 41), f = (n) => String(4712000 + k * 100 + n);
+  const namen = [["Ludwig Brandstätter", "Klara Birkenfeld", "Henrike Falkenrath"], ["Paula Eschenbach", "Yasemin Oberreit", "Konrad Ulmenhof"]][k];
+  const st = [["4C", "3B", "2A"], ["5D", "1E", "6F"]][k];
+  return [
+    [namen[0], p(1), f(1), st[0], "Kontrolle"],
+    [null, p(2), null, null, null], // nur Personalnummer
+    [null, null, f(3), null, null], // nur Fallnummer
+    [null, null, null, st[1], null], // nur Station
+    [namen[1], null, null, null, "Visite"], // Name und Bemerkung, dazwischen drei leere Zellen
+    [null, p(6), f(6), null, null],
+    [null, null, f(7), null, "Rückruf"],
+    [namen[2], p(8), f(8), st[2], null],
+  ];
+}
+function leereSeite(nur) {
+  const tabelle = (k) => `<table class="t${k}"><tr>${LEERE_SPALTEN.map((s) => `<th>${s}</th>`).join("")}</tr>
+    ${leereTabelle(k).map((z) => `<tr>${z.map((w, s) => `<td class="${s > 0 && s < 3 ? "z" : ""}">${w === null ? "" : s < 4 ? `<span class="p">${w}</span>` : w}</td>`).join("")}</tr>`).join("")}</table>`;
+  return `<style>@page{size:A4;margin:20mm}body{margin:0;color:#000}table{border-collapse:collapse;margin:4mm 0 12mm}th,td{text-align:left;vertical-align:top}
+    .t0{font:11pt Arial}.t0 th,.t0 td{padding:0 5pt;border:0.5pt solid ${nur ? "#fff" : "#000"}}
+    .t1{font:10pt Arial}.t1 th,.t1 td{padding:0 3pt}.t1 td.z{text-align:right}${nur ? "*{color:#fff} .p{color:#000}" : ""}</style>
+    <h1 style="font:16pt Arial">Belegung mit leeren Zellen</h1><p style="font:11pt Arial">Wie Word:</p>${tabelle(0)}<p style="font:11pt Arial">Wie Excel:</p>${tabelle(1)}`;
+}
+
 // Mietsache (erfunden) für Sicherheit und Art des Dokuments: Seite 1 mit einer unsicheren Nummer, Seite 2 mit zwei unsicheren
 // Namen. „Herrn Konrad Ulmenhof“ ist medizinisch PATIENT, allgemein PERSON.
 export const MIETE = {
@@ -118,6 +148,11 @@ export async function druckPdfs(browser) {
     aus[nur ? "engNur" : "eng"] = join(ordner, `schwaerzen-eng${nur ? "-nur" : ""}.pdf`);
     // printBackground: sonst dunkelt Edge weißen Text ab, damit er auf Papier lesbar bleibt
     writeFileSync(aus[nur ? "engNur" : "eng"], await seite.pdf({ preferCSSPageSize: true, printBackground: true }));
+  }
+  for (const nur of [false, true]) {
+    await seite.setContent(leereSeite(nur));
+    aus[nur ? "leereNur" : "leere"] = join(ordner, `schwaerzen-leere-zellen${nur ? "-nur" : ""}.pdf`);
+    writeFileSync(aus[nur ? "leereNur" : "leere"], await seite.pdf({ preferCSSPageSize: true, printBackground: true }));
   }
   await seite.setContent(`<style>@page{size:A4;margin:25mm}body{margin:0;font:11pt Arial}.u{break-after:page}</style>${MIETSEITEN}`);
   aus.miete = join(ordner, "schwaerzen-miete.pdf");
