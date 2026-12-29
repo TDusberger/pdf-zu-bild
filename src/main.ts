@@ -1,5 +1,5 @@
 import "./style.css";
-import { pdfOeffnen, seiteRendern, type GeoeffnetesPdf, type PDFDocumentProxy } from "./pdf";
+import { pdfOeffnen, seiteRendern, type PDFDocumentProxy } from "./pdf";
 import { alsPngBlob } from "./bild";
 import { plattformStarten } from "#plattform";
 import { T } from "./texte";
@@ -31,7 +31,8 @@ interface Seite {
   haken: HTMLInputElement;
 }
 let dokument: PDFDocumentProxy | null = null;
-let offenesPdf: GeoeffnetesPdf | null = null;
+/** Abbruchsignal der aktuellen Datei: schließt ihre PDF, auch während sie noch geöffnet wird. */
+let offenesPdf: AbortController | null = null;
 let pdfName = "dokument";
 let seiten: Seite[] = [];
 let ladeLauf = 0; // erhöht sich bei jedem neuen PDF, um alte Vorschau-Läufe abzubrechen
@@ -342,22 +343,18 @@ async function pdfLaden(datei: File): Promise<void> {
   seitenBereich.textContent = "";
   werkzeuge.hidden = true;
   seiten = [];
-  if (offenesPdf) {
-    void offenesPdf.schliessen();
-    offenesPdf = null;
-  }
+  // Schließt die vorige PDF sofort, auch mitten im Öffnen; die neue wartet in pdfOeffnen, bis sie ganz zu ist
+  offenesPdf?.abort();
+  const abbruch = (offenesPdf = new AbortController());
   dokument = null;
   schwaerzen?.verwerfen();
 
   try {
-    const pdf = await pdfOeffnen(await datei.arrayBuffer());
-    if (lauf !== ladeLauf) {
-      void pdf.schliessen();
-      return;
-    }
-    offenesPdf = pdf;
-    dokument = pdf.doc;
+    const doc = await pdfOeffnen(await datei.arrayBuffer(), abbruch.signal);
+    if (!doc || lauf !== ladeLauf) return; // inzwischen eine andere Datei gewählt: sie schließt diese
+    dokument = doc;
   } catch (err) {
+    if (lauf !== ladeLauf) return; // Fehler einer alten Datei nicht bei der neuen melden
     const name = (err as { name?: string })?.name;
     dateiinfo.textContent = "";
     zeigeMeldung(

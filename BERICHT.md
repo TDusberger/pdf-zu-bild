@@ -94,3 +94,35 @@ Gemessen in `dist-web`, in Byte. Die Spalte „vorher“ ist ein Build von HEAD 
 `index.html` habe ich ohne Windows-Zeilenenden verglichen; bis auf die Namen der Dateien ist sie gleich. Auch im Start-JavaScript ändern sich nur die Namen der nachgeladenen Dateien.
 
 **Ein Ausreißer:** Ein einziger Build war 901.869 Byte groß, etwa doppelt so viel; `npm run check` meldete dabei 4.369 statt 3.936 KB. An den Quellen hatte sich seit dem Build davor nichts geändert. Direkt davor hatte ich zum Vergleich HEAD in einem Arbeitsbaum gebaut, in den ich `node_modules` kopiert hatte. Die Ursache habe ich nicht gefunden. Vier Builds danach und der letzte `npm test` ergaben wieder genau 458.282 Byte. Die Größe der Startdatei prüft bisher kein Test. Vor dem Veröffentlichen lohnt ein Blick auf `dist-web/assets/index-*.js`.
+
+## Nachtrag: Wechsel zwischen PDFs (28.12.2026)
+
+Angeregt durch den Nachtrag „Wechsel zwischen PDFs“ im Bericht des Anonymitäts-Checks. Übernommen habe ich die dortige Lösung, der Check selbst wurde nur gelesen. `npm test`: **294 bestanden, 0 fehlgeschlagen**, dreimal hintereinander. Nichts ist committet.
+
+**Änderung**
+- **`pdfOeffnen()` in `src/pdf.ts`:** Es ist immer nur eine PDF offen. Die nächste wartet, bis die vorige ganz geschlossen ist; bisher wartete sie höchstens 3 s und nur auf schon geöffnete PDFs.
+  - **Abbruchsignal:** Jede Datei bekommt ein eigenes. Es schließt die PDF, auch mitten im Öffnen; das Ergebnis ist dann `null`.
+  - **Hängender Worker:** Antwortet er beim Schließen 5 s lang nicht, kommt ein frischer. Die Zeitgrenze von 20 s und die Behandlung eines abgestürzten Workers bleiben.
+- **`pdfLaden()` in `src/main.ts`:**
+  - Die Funktion löst das Abbruchsignal der vorigen Datei aus, bevor sie die neue öffnet.
+  - Fehler und Ergebnisse einer alten Datei verwirft sie, statt sie bei der neuen zu melden.
+
+**Test:** Die neue Gruppe `tests/wechsel.test.mjs` hat 16 Prüfungen und nutzt erfundene PDFs mit Name und Fallnummer.
+- **Wie im Check:** je 30 PDFs mit 0, 100 und 600 ms Abstand nach dem Ergebnis, außerdem alle 0, 20, 100 und 600 ms ohne Warten.
+- **Zusätzlich in der Seite gewählt:**
+  - 30 PDFs im selben Augenblick und im Abstand von 1 und 5 ms.
+  - Eine 29 MB große, langsam zu öffnende PDF, danach 30 schnelle im Abstand von 5 und 40 ms.
+  - Die langsame PDF und gleich danach eine schnelle.
+- **Schwärzen-Zustand:** Er wird zweimal geprüft.
+  - Nach Suche, Rechteck von Hand und Zurücknehmen enthält die nächste PDF nichts davon, weder in der Seitenübersicht noch im Editor.
+  - Beim Wechsel während einer noch laufenden Suche landen deren Ergebnis und Meldung nicht bei der neuen PDF.
+  - Die Vorschläge stammen jeweils nur aus der neuen Datei.
+- **Beschädigte PDF:** Ihre Meldung erscheint, die nächste PDF geht auf. Wird gleich danach eine gute gewählt, erscheint die Meldung der beschädigten nicht.
+
+**Gegenprobe gegen die alte Fassung** (HEAD, im eigenen Arbeitsbaum gebaut, zweimal):
+- **Lücke 2 nachgewiesen:** In beiden Läufen scheitert 1 von 16 Prüfungen. Werden eine beschädigte und eine gute PDF im selben Augenblick gewählt, erscheint bei der guten „Das PDF konnte nicht geöffnet werden: Invalid PDF structure.“.
+- **Lücke 1 nicht auslösbar**, auch mit der langsamen PDF nicht. Grund in pdf.js 6.5.438: Dokumente am selben Worker teilen sich ein Worker-Objekt, und dessen Abbau beendet den Worker selbst nicht, die anderen Dokumente arbeiten weiter. Gefährlich ist nur ein neues Öffnen genau während eines Abbaus („the worker is being destroyed“). Die alte Fassung wartete davor auf schon begonnene Abbauten, nicht aber auf PDFs, die noch im Öffnen waren. Dieses Zeitfenster ist jetzt geschlossen, weil immer nur eine PDF offen ist. Mit einem Test belegen konnte ich es nicht.
+
+**Größe:** Die Start-JavaScript-Datei wächst um 373 Byte (458.282 → 458.655), weil `pdf.ts` und `main.ts` zum Startcode gehören. `index.html` und Start-CSS sind unverändert.
+
+**Laufzeit:** `npm test` dauert mit der vierten Gruppe weiter rund 50 s. Die neue Gruppe öffnet höchstens fünf Seiten zugleich und legt ihre Testdateien unter `tests/.tmp/fixtures/wechsel` an, darunter die 29 MB große langsame PDF.

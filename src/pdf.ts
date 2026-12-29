@@ -9,7 +9,7 @@
 // (geprüft in build/pdf.mjs und build/pdf.worker.mjs). Abgesichert wird das zusätzlich
 // durch die Content-Security-Policy ohne 'unsafe-eval'.
 import * as pdfjs from "pdfjs-dist";
-import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
+import type { PDFDocumentLoadingTask, PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
 import { workerErzeugen } from "#plattform";
 import { ctx2d, neuesCanvas } from "./bild";
 
@@ -34,12 +34,21 @@ function workerStarten(): void {
   worker = w;
 }
 
-/** Laufender Abbau geschlossener Dokumente. pdf.js lehnt ein neues Dokument ab, solange der gemeinsame Worker noch abgebaut wird. */
-let abbau: Promise<unknown> = Promise.resolve();
-function abbauen(task: { destroy(): Promise<void> }): Promise<void> {
-  const fertig = task.destroy().catch(() => {});
-  abbau = Promise.all([abbau, fertig]);
-  return fertig;
+/**
+ * Alle PDFs teilen sich einen pdf.js-Worker, deshalb ist immer höchstens eine offen: Die nächste wartet, bis die vorige
+ * vollständig abgebaut ist. Sonst lehnt pdf.js sie ab („the worker is being destroyed“) oder verliert mit der alten
+ * auch die neue. (Wie im Anonymitäts-Check, src/format/pdf.ts.)
+ */
+let belegt: Promise<void> = Promise.resolve();
+const ABBAU_MS = 5_000;
+
+/** destroy() bricht laufende Zeichen- und Textaufgaben ab und wartet auf ihr Ende. Hängt der Worker, kommt ein frischer. */
+async function abbauen(task: PDFDocumentLoadingTask): Promise<void> {
+  const w = worker;
+  let uhr = 0;
+  const haengt = new Promise<true>((r) => { uhr = window.setTimeout(() => r(true), ABBAU_MS); });
+  if ((await Promise.race([task.destroy().catch(() => {}), haengt])) && worker === w) workerZuruecksetzen();
+  window.clearTimeout(uhr);
 }
 
 /** Beendet den Worker, damit beim nächsten Versuch ein frischer gestartet wird. */
@@ -51,30 +60,44 @@ function workerZuruecksetzen(): void {
 
 export type { PDFDocumentProxy, PDFPageProxy };
 
-export interface GeoeffnetesPdf {
-  doc: PDFDocumentProxy;
-  schliessen: () => Promise<void>;
-}
-
-export async function pdfOeffnen(daten: ArrayBuffer): Promise<GeoeffnetesPdf> {
-  await Promise.race([abbau, new Promise((r) => window.setTimeout(r, 3000))]); // nie stumm hängen
-  workerStarten();
-  if (workerFehler) {
-    const f = workerFehler;
-    workerZuruecksetzen();
-    throw new Error(f);
+/**
+ * Öffnet eine PDF. Sie bleibt offen, bis abbruch ausgelöst wird – auch schon während des Öffnens (Ergebnis dann null).
+ * Die nächste PDF wartet, bis diese ganz geschlossen ist.
+ */
+export async function pdfOeffnen(daten: ArrayBuffer, abbruch: AbortSignal): Promise<PDFDocumentProxy | null> {
+  const davor = belegt;
+  let freigeben = () => {};
+  belegt = new Promise((r) => { freigeben = r; });
+  await davor;
+  if (abbruch.aborted) {
+    freigeben();
+    return null;
   }
-  const task = pdfjs.getDocument({
-    data: new Uint8Array(daten),
-    // Keine Nachlade-Ressourcen (CMaps, Standardschriften, WASM) aus dem Netz:
-    useSystemFonts: true,
-    disableAutoFetch: true,
-    disableStream: true,
-  });
+  let task: PDFDocumentLoadingTask;
+  try {
+    workerStarten();
+    if (workerFehler) {
+      const f = workerFehler;
+      workerZuruecksetzen();
+      throw new Error(f);
+    }
+    task = pdfjs.getDocument({
+      data: new Uint8Array(daten),
+      // Keine Nachlade-Ressourcen (CMaps, Standardschriften, WASM) aus dem Netz:
+      useSystemFonts: true,
+      disableAutoFetch: true,
+      disableStream: true,
+    });
+  } catch (e) {
+    freigeben();
+    throw e;
+  }
+  const schliessen = () => void abbauen(task).then(freigeben);
 
   let timer = 0;
   let zeitUeberschritten = false;
-  const abbruch = new Promise<never>((_, ablehnen) => {
+  const grenze = new Promise<never>((_, ablehnen) => {
+    abbruch.addEventListener("abort", () => ablehnen(new Error("abgebrochen")), { once: true });
     workerFehlerMelden = (m) => ablehnen(new Error(m));
     timer = window.setTimeout(() => {
       zeitUeberschritten = true;
@@ -87,12 +110,18 @@ export async function pdfOeffnen(daten: ArrayBuffer): Promise<GeoeffnetesPdf> {
     }, OEFFNEN_ZEITGRENZE_MS);
   });
   try {
-    const doc = await Promise.race([task.promise, abbruch]);
-    return { doc, schliessen: () => abbauen(task) };
+    const doc = await Promise.race([task.promise, grenze]);
+    if (abbruch.aborted) throw new Error("abgebrochen");
+    abbruch.addEventListener("abort", schliessen, { once: true });
+    return doc;
   } catch (err) {
-    void abbauen(task);
-    // Bei Worker-Absturz oder Zeitüberschreitung: frischer Worker für den nächsten Versuch
-    if (workerFehler || zeitUeberschritten) workerZuruecksetzen();
+    if (workerFehler || zeitUeberschritten) {
+      // Worker abgestürzt oder antwortet nicht: frischer Worker für den nächsten Versuch, nicht auf den alten warten
+      workerZuruecksetzen();
+      void task.destroy().catch(() => {});
+      freigeben();
+    } else schliessen();
+    if (abbruch.aborted) return null;
     throw err;
   } finally {
     window.clearTimeout(timer);

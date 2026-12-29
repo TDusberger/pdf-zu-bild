@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PROJEKT, TMP } from "./hilfen.mjs";
 
-const GRUPPEN = ["web", "feinheiten", "schwaerzen"];
+const GRUPPEN = ["web", "feinheiten", "schwaerzen", "wechsel"];
 const ERGEBNIS = "@@ERGEBNIS@@";
 const [einzeln, kind] = process.argv.slice(2);
 
