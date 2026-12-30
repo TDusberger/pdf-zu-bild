@@ -127,6 +127,35 @@ function bestaetigt(zeilen: Zeile[], [a, b]: [number, number]): boolean {
   return links.length >= 2 && luecke >= 1 && buendig(links) && buendig(rechts);
 }
 
+/** Lücke im Kopf an einer von den übrigen Zeilen bestätigten Spaltengrenze: mindestens so viele Schrifthöhen. */
+const ENG = 0.1;
+/** Lücke vor einem Teil, ab der er als Zellanfang zählt (Schrifthöhen, wie LEERZEICHEN im Anonymisierer). */
+const LEERZEICHEN = 0.12;
+/** Anfänge und Enden gelten als gleich, wenn sie so viele Schrifthöhen auseinander liegen. */
+const GLEICH = 0.2;
+
+/**
+ * Sehr enge Spalten wie im Anonymisierer (Auftrag 31, Commit f880b30: src/einlesen/zeilen.ts, spaltenanfang): Die Lücke
+ * im Kopf ist kaum breiter als ein Leerzeichen („Station Zimmer Fallnummer“ bei 2 bis 4 pt Spaltenabstand). Sie gilt
+ * trotzdem als möglicher freier Bereich, wenn der Teil danach an einer Spaltengrenze steht, die die übrigen Zeilen
+ * desselben Blocks bestätigen: In mindestens zwei von ihnen beginnt ein Teil nach einer Lücke an derselben Stelle oder
+ * endet dort, wo er endet (rechtsbündige Zahlen). Ob daraus eine Tabelle wird, entscheiden wie bisher bestaetigt,
+ * istKopf und die übrigen Bedingungen von tabellenFinden.
+ */
+function spaltenanfang(zeilen: Zeile[], i: number, w: Teil): boolean {
+  const h = zeilen[i].hoehe;
+  let anfaenge = 0, enden = 0;
+  for (let j = i + 1; j < zeilen.length && j <= i + 40; j++) {
+    const z = zeilen[j], davor = zeilen[j - 1];
+    const dy = unten(davor) - oben(z);
+    if (!z.waagrecht || dy <= 0 || dy > 3 * Math.max(z.hoehe, davor.hoehe)) break; // Ende des Blocks
+    const xs = [...z.teile].sort((p, q) => p.links - q.links);
+    if (xs.some((x, k) => k > 0 && (x.links - xs[k - 1].rechts) / Math.min(x.l.hoehe, xs[k - 1].l.hoehe) > LEERZEICHEN && Math.abs(x.links - w.links) <= GLEICH * h)) anfaenge++;
+    if (xs.some((x) => Math.abs(x.rechts - w.rechts) <= GLEICH * h && x.links > w.links - 2 * h)) enden++;
+  }
+  return anfaenge >= 2 || enden >= 2;
+}
+
 const spalteVon = (grenzen: [number, number][], t: Teil) => grenzen.filter(([, b]) => b <= t.links + 0.5).length;
 
 /** Kopf: jede Spalte belegt, kurze Bezeichnungen statt Werte (kein Formular „Name:⇥…“, keine Anschrift mit Hausnummer). */
@@ -150,7 +179,9 @@ function tabellenFinden(zeilen: Zeile[]): Tabelle[] {
     const start = zeilen[i];
     if (!start.waagrecht || start.teile.length < 2) continue;
     const xs = [...start.teile].sort((p, q) => p.links - q.links);
-    let frei = xs.slice(1).map((t, k): [number, number] => [xs[k].rechts, t.links]).filter(([a, b]) => b - a >= 0.15 * start.hoehe);
+    // Sehr enge Spalten: auch eine schmalere Lücke, wenn die Zeilen darunter dort eine Spalte bestätigen (spaltenanfang)
+    let frei = xs.slice(1).map((t, k): [number, number] => [xs[k].rechts, t.links])
+      .filter(([a, b], k) => b - a >= 0.15 * start.hoehe || (b - a >= ENG * start.hoehe && spaltenanfang(zeilen, i, xs[k + 1])));
     let j = i + 1;
     for (; j < zeilen.length && frei.length; j++) {
       const z = zeilen[j], davor = zeilen[j - 1];
@@ -229,52 +260,132 @@ function zellenZusammenfassen(zeilen: Zeile[]): Zeile[] {
   return aus;
 }
 
+// Sehr enge Spalten wie im Anonymisierer (Auftrag 31, Commit f880b30: src/einlesen/zellen.ts, zellenTrennen), der diese
+// Funktion von hier übernommen und angepasst hat; die Anpassungen gelten jetzt auch hier, damit alle drei Werkzeuge
+// dieselbe Logik haben:
+// - Eine Spaltengrenze gilt nur, wenn mindestens zwei andere Zeilen desselben Blocks sie bestätigen (bisher: der Seite).
+//   Ein Block sind Zeilen ohne größeren senkrechten Abstand (höchstens BLOCK_ABSTAND Schrifthöhen).
+// - Zeilen im Blocksatz, die pdf.js Wort für Wort liefert, bestätigen keine Spalte (blocksatzStuecke).
+// - Die Lücke an einer Spaltengrenze darf schmaler sein als ein Leerzeichen (pdf.js setzt dort eines ein, das Element
+//   ist dann schmaler als seine Glyphen). Sie muss um mindestens 0,5 pt von einem Leerzeichen abweichen und die ganze
+//   Mehr- oder Minderbreite auf 0,5 pt genau erklären (bisher: Lücke mindestens Leerzeichen + 1 pt, auf 1 pt genau).
+
+/** Zeilen, deren Grundlinien weiter als so viele Schrifthöhen auseinander liegen, gehören zu verschiedenen Blöcken. */
+const BLOCK_ABSTAND = 2.5;
+const istWaagrecht = (e: Textelement) => e.transform[0] > 0 && Math.abs(e.transform[1]) < 1e-3 && Math.abs(e.transform[2]) < 1e-3;
+
+/** Block je Zeile (gerundete Grundlinie): Zeilen ohne größeren senkrechten Abstand zueinander. */
+function bloecke(mitText: Textelement[]): (y: number) => number {
+  const zeilen = new Map<number, number>(); // y → größte Schrifthöhe
+  for (const e of mitText) {
+    const y = Math.round(e.transform[5]);
+    zeilen.set(y, Math.max(zeilen.get(y) ?? 0, lage(e).hoehe));
+  }
+  const ys = [...zeilen.keys()].sort((p, q) => q - p); // von oben nach unten
+  const block = new Map<number, number>();
+  let nr = 0;
+  ys.forEach((y, i) => {
+    if (i && ys[i - 1] - y > BLOCK_ABSTAND * Math.max(zeilen.get(y)!, zeilen.get(ys[i - 1])!)) nr++;
+    block.set(y, nr);
+  });
+  return (y) => block.get(Math.round(y)) ?? -1;
+}
+
+/**
+ * Elemente aus Zeilen im Blocksatz, die pdf.js Wort für Wort liefert: mindestens drei Elemente nebeneinander mit gleich
+ * breiten Lücken (auf 0,3 pt bzw. ein Zehntel genau), keine breiter als zwei Schriftgrößen. Ihre Wortanfänge liegen
+ * überall und bestätigen keine Spalte. Eine Lücke, die anders breit ist (Spaltenzwischenraum), beendet die Folge.
+ * Abweichung vom Anonymisierer (dort trennt jede Lücke über einer Schriftgröße): In schmalen Spalten im Blocksatz sind
+ * Wortlücken auch breiter („Herr Ludwig Brandstätter wurde am“ mit 11,5 pt bei 11 pt Schrift); sie bestätigten sonst
+ * eine Spalte, an der die Zeile darunter getrennt würde.
+ */
+function blocksatzStuecke(mitText: Textelement[]): Set<Textelement> {
+  const zeilen = new Map<number, Textelement[]>();
+  for (const e of mitText) {
+    const y = Math.round(e.transform[5]);
+    zeilen.set(y, [...(zeilen.get(y) ?? []), e]);
+  }
+  const aus = new Set<Textelement>();
+  for (const z of zeilen.values()) {
+    z.sort((p, q) => p.transform[4] - q.transform[4]);
+    const luecke = (k: number) => z[k + 1].transform[4] - z[k].transform[4] - z[k].width; // nach Element k
+    let von = 0; // erstes Element der Folge
+    for (let k = 0; k < z.length - 1; k++) {
+      const l = luecke(k), h = lage(z[k + 1]).hoehe;
+      const bisher = Array.from({ length: k - von }, (_, m) => luecke(von + m));
+      const mittel = [...bisher, l].reduce((s, x) => s + x, 0) / (bisher.length + 1);
+      const gleich = l <= 2 * h && bisher.every((x) => Math.abs(x - l) <= Math.max(0.3, 0.1 * mittel));
+      if (!gleich) {
+        if (k - von >= 2) for (let m = von; m <= k; m++) aus.add(z[m]);
+        von = l <= 2 * h ? k : k + 1;
+      }
+    }
+    if (z.length - 1 - von >= 2) for (let m = von; m < z.length; m++) aus.add(z[m]);
+  }
+  return aus;
+}
+
 /**
  * pdf.js fasst Text mit kleiner Lücke zu einem Element zusammen, z. B. „Ludwig Brandstätter 481037“ in einer Tabelle mit
- * 6 pt Spaltenabstand. Beginnt ein Wort darin genau dort, wo in mindestens zwei anderen Zeilen ein Element beginnt
- * (Spaltenanfang), und erklären die Lücken an solchen Stellen die ganze Mehrbreite des Elements gegenüber seinen
- * Glyphen, wird es dort geteilt. Ebenso, wenn ein Wort genau dort endet, wo in anderen Zeilen Elemente enden
+ * 6 pt Spaltenabstand. Beginnt ein Wort darin genau dort, wo in mindestens zwei anderen Zeilen desselben Blocks ein
+ * Element beginnt (Spaltenanfang), und erklären die Lücken an solchen Stellen die ganze Mehrbreite des Elements gegenüber
+ * seinen Glyphen, wird es dort geteilt. Ebenso, wenn ein Wort genau dort endet, wo in anderen Zeilen Elemente enden
  * (rechtsbündige Zahlen wie in Excel). Sonst (gesperrte oder gedehnte Schrift, Blocksatz, unbekannte Glyphen) bleibt das
- * Element ganz.
+ * Element ganz. Getrennt wird nur an einem Leerzeichen zwischen zwei Wörtern, nie in einem Wort.
  */
 function zellenTrennen(elemente: Textelement[], breite?: Glyphenbreite): Textelement[] {
   if (!breite) return elemente;
-  const waagrecht = (e: Textelement) => e.transform[0] > 0 && Math.abs(e.transform[1]) < 1e-3 && Math.abs(e.transform[2]) < 1e-3;
-  const mitText = elemente.filter((e) => waagrecht(e) && e.str.trim());
-  const anfaenge = mitText.map((e) => ({ x: e.transform[4], y: e.transform[5] }));
-  const enden = mitText.map((e) => ({ x: e.transform[4] + e.width, y: e.transform[5] }));
-  /** In mindestens zwei anderen Zeilen beginnt (bzw. endet) dort ein Element. */
-  const spalte = (liste: { x: number; y: number }[], x: number, y: number) =>
-    new Set(liste.filter((a) => Math.abs(a.x - x) <= 1 && Math.abs(a.y - y) > 1).map((a) => Math.round(a.y))).size >= 2;
+  const mitText = elemente.filter((e) => istWaagrecht(e) && e.str.trim());
+  const blockVon = bloecke(mitText);
+  const blocksatz = blocksatzStuecke(mitText);
+  const bestaetigend = mitText.filter((e) => !blocksatz.has(e));
+  const anfaenge = bestaetigend.map((e) => ({ x: e.transform[4], y: e.transform[5], block: blockVon(e.transform[5]) }));
+  const enden = bestaetigend.map((e) => ({ x: e.transform[4] + e.width, y: e.transform[5], block: blockVon(e.transform[5]) }));
+  type Punkt = (typeof anfaenge)[number];
+  /** In mindestens zwei anderen Zeilen desselben Blocks beginnt (bzw. endet) dort ein Element. */
+  const spalte = (liste: Punkt[], x: number, y: number, block: number) =>
+    new Set(liste.filter((a) => a.block === block && Math.abs(a.x - x) <= 1 && Math.abs(a.y - y) > 1).map((a) => Math.round(a.y))).size >= 2;
   return elemente.flatMap((e): Textelement[] => {
-    if (!waagrecht(e) || !/\S \S/.test(e.str.trim())) return [e];
-    const weite = lage(e).weite, x = e.transform[4], y = e.transform[5];
+    if (!istWaagrecht(e) || !/\S \S/.test(e.str.trim())) return [e];
+    const weite = lage(e).weite, x = e.transform[4], y = e.transform[5], block = blockVon(y);
     const breiten: number[] = [];
     for (const z of e.str) {
       const b = breite(e.fontName, z) ?? (z === " " ? 278 : undefined); // Leerzeichen, die pdf.js für eine Lücke einsetzt
       if (b === undefined) return [e];
       breiten.push((b / 1000) * weite);
     }
+    // Index in e.str (UTF-16) → Index in breiten (Zeichen): bei Zeichen außerhalb der BMP nicht trennen
+    if (breiten.length !== e.str.length) return [e];
     const bis = (k: number) => breiten.slice(0, k).reduce((s, b) => s + b, 0);
+    // Mehrbreite gegenüber den Glyphen; negativ, wenn pdf.js für eine Lücke ein Leerzeichen einsetzt, das breiter ist
     const mehr = e.width - bis(breiten.length);
-    if (mehr < 1) return [e];
     const schnitte: { k: number; x: number }[] = [];
     let verbraucht = 0;
     for (let k = 1; k < e.str.length; k++) {
       if (e.str[k - 1] !== " " || e.str[k] === " ") continue;
       const ohne = x + bis(k) + verbraucht; // Wortanfang ohne weitere Lücke
       const ende = e.str.indexOf(" ", k) < 0 ? e.str.length : e.str.indexOf(" ", k), wort = bis(ende) - bis(k);
-      const passt = (anfang: number) => anfang - ohne >= 1 && anfang - ohne <= mehr - verbraucht + 1;
+      // Abweichung der Lücke von einem gewöhnlichen Leerzeichen: mindestens 0,5 pt (sonst ein Wortabstand), die Lücke
+      // selbst mindestens 0,5 pt, und sie passt in die noch nicht erklärte Mehr- oder Minderbreite
+      const rest = mehr - verbraucht;
+      const passt = (anfang: number) => {
+        const d = anfang - ohne;
+        return Math.abs(d) >= 0.5 && d >= 0.5 - breiten[k - 1] && d >= Math.min(0, rest) - 0.5 && d <= Math.max(0, rest) + 0.5;
+      };
       // Von mehreren passenden Spaltenanfängen (sonst -enden) gilt der senkrecht nächste (mehrere Tabellen auf einer Seite)
-      const naechst = (liste: { x: number; y: number }[], versatz: number) => liste
-        .filter((a) => passt(a.x - versatz) && spalte(liste, a.x, y)).sort((p, q) => Math.abs(p.y - y) - Math.abs(q.y - y))[0];
+      const naechst = (liste: Punkt[], versatz: number) => liste
+        .filter((a) => a.block === block && passt(a.x - versatz) && spalte(liste, a.x, y, block)).sort((p, q) => Math.abs(p.y - y) - Math.abs(q.y - y))[0];
       const a = naechst(anfaenge, 0), b = a ? undefined : naechst(enden, wort);
       const anfang = a ? a.x : b ? b.x - wort : undefined;
       if (anfang === undefined) continue;
       schnitte.push({ k, x: anfang });
       verbraucht = anfang - x - bis(k);
     }
-    if (!schnitte.length || mehr - verbraucht < -1 || mehr - verbraucht > (e.nachlauf ?? 0) + 1) return [e];
+    // Der Nachlauf eines Stücks aus dem ersten Durchgang ist negativ, wenn dort zwei Lücken schmaler als ein Leerzeichen
+    // waren und der erste Schnitt die ganze Minderbreite bekam (Kopf „Personalnummer Fallnummer Bemerkung“ bei 2 pt).
+    // Er gilt dann als Spielraum nach unten statt nach oben (Abweichung vom Anonymisierer, dort bleibt das Stück ganz).
+    const nach = e.nachlauf ?? 0;
+    if (!schnitte.length || mehr - verbraucht < Math.min(0, nach) - 0.5 || mehr - verbraucht > Math.max(0, nach) + 0.5) return [e];
     const grenzen = [{ k: 0, x }, ...schnitte];
     return grenzen.map(({ k, x: von }, i) => {
       const letztes = i + 1 === grenzen.length;
@@ -283,7 +394,8 @@ function zellenTrennen(elemente: Textelement[], breite?: Glyphenbreite): Textele
       const glyphen = bis(k + str.length) - bis(k);
       // Ein Stück aus einem Wort ist so breit wie seine Glyphen. Mit Leerzeichen kann darin noch eine Lücke stecken
       // (Spalte, deren Anfang erst der nächste Durchgang kennt): Es reicht dann bis vor die nächste Zelle.
-      const breit = letztes ? x + e.width - von : /\s/.test(str) ? grenzen[i + 1].x - von - (bis(ende) - bis(k + str.length)) : glyphen;
+      // (Das letzte Stück eines zu schmal geschätzten Stücks ist mindestens so breit wie seine Glyphen.)
+      const breit = letztes ? Math.max(x + e.width - von, nach < 0 ? glyphen : 0) : /\s/.test(str) ? grenzen[i + 1].x - von - (bis(ende) - bis(k + str.length)) : glyphen;
       const nachlauf = letztes ? e.nachlauf : breit - glyphen;
       return { ...e, str, width: breit, nachlauf, ursprung: e.ursprung ?? e, transform: [...e.transform.slice(0, 4), von, y], hasEOL: letztes && e.hasEOL };
     });

@@ -34,7 +34,8 @@ const LEBENSLAUF = `<h1>Henrike Falkenrath</h1><h2>Dr. med. Henrike Falkenrath, 
   <p>Marburg, 12.01.2026</p><p>Henrike Falkenrath</p>`;
 
 // Gegentest im Stil eines Arztbriefs: Fachabteilungen, „Rückenschule“ und die Sozialanamnese sind keine Personendaten
-export const ARZTBRIEF_FREI = ["Innere Medizin", "Pathologie", "Rückenschule", "verheiratet", "Kinder"];
+// („Nichtraucher“ nach „2 Kinder“ war bis 1.5.0 eine unsichere Angehörige)
+export const ARZTBRIEF_FREI = ["Innere Medizin", "Pathologie", "Rückenschule", "verheiratet", "Kinder", "Nichtraucher"];
 const ARZTBRIEF = `<h1>Klinik für Innere Medizin</h1><p>Krankenhaus Lahnblick · Ahornstraße 27 · 35037 Marburg</p><h2>Arztbrief</h2>
   <p>Sehr geehrte Frau Kollegin,<br>wir berichten über Herrn Ludwig Brandstätter, geb. 14.03.1958, der vom 02.02.2026 bis 05.02.2026 bei uns stationär behandelt wurde.</p>
   <p>Diagnosen: Lumbago, arterielle Hypertonie.</p>
@@ -56,6 +57,9 @@ const TABELLENSEITE = `<h1>Belegungsliste</h1>
 // Spaltenabstand, einmal mit und einmal ohne Rahmenlinien. Leere Zellen, eine Zeile nur mit Namen, ein umbrochener Name
 // und mehrzeilige Bemerkungen. Jede Tabelle hat eigene Nummern; „nur“ zeigt allein Namen und Nummern.
 export const ENGE_SEITEN = [6, 10, 20].flatMap((abstand) => ["word", "excel"].map((art) => ({ abstand, art })));
+// Sehr enge Spalten (2 bis 12 pt, wie Anonymisierer-Auftrag 31): eigene PDF, Seiten zählen nach ENGE_SEITEN weiter
+// (eigene Nummern je Tabelle, siehe engeTabelle).
+export const SEHR_ENGE_SEITEN = [2, 4, 6, 12].flatMap((abstand) => ["word", "excel"].map((art) => ({ abstand, art })));
 const NAMEN = ["Ludwig Brandstätter", "Henrike Falkenrath", "Klara Birkenfeld", "Paula Eschenbach", "Yasemin Oberreit"];
 /** Zeilen einer Tabelle: [Name, Personalnummer, Fallnummer, Bemerkung]; null = leere Zelle. */
 export function engeTabelle(seite, rahmen) {
@@ -111,7 +115,10 @@ function leereSeite(nur) {
 
 // Neu in personendaten-erkennung 1.5.0 (erfundene Verlaufsnotiz): [Stelle, Typ medizinisch, Typ allgemein, Sicherheit].
 // v1.4.2 fand davon nur „Orgelbauerin“, „Marlene Quastberg“ und Teile von „Mitte Januar 2027“ und „LB 2207-118“.
+// Erst seit 1.5.2: „Lageristin“ nach „früher“ und „Gärtnermeisterin“ nach dem Umbruch hinter „zuletzt“ (die erste Zeile ist so
+// lang, dass sie im PDF genau dort umbricht; der Test prüft das).
 export const NEU_150 = [
+  ["Lageristin", "BERUF", "BERUF", "wahrscheinlich"],
   ["Spedition Ostermann", "ARBEITGEBER", "ARBEITGEBER", "wahrscheinlich"],
   ["Gärtnermeisterin", "BERUF", "BERUF", "wahrscheinlich"],
   ["Orgelbauerin", "BERUF", "BERUF", "sicher"],
@@ -130,7 +137,7 @@ function seite150(nur) {
   const p = (t) => NEU_150.some(([w]) => w === t) ? `<span class="p">${t}</span>` : t;
   return `<style>@page{size:A4;margin:20mm}body{margin:0;font:10pt Arial;color:#000}${nur ? "*{color:#fff} .p{color:#000}" : ""}</style>
     <h1 style="font:14pt Arial">Verlaufsnotiz</h1>
-    <p>Sozialanamnese: verwitwet, früher Lageristin bei ${p("Spedition Ostermann")}, zuletzt ${p("Gärtnermeisterin")}.</p>
+    <p>Sozialanamnese: verwitwet, früher ${p("Lageristin")} bei ${p("Spedition Ostermann")}, danach im Gartenbau, zuletzt ${p("Gärtnermeisterin")}.</p>
     <p>Beruf: ${p("Orgelbauerin")}</p>
     <p>Die Patientin lebt seit März in der ${p("Residenz Am Lindenpark")} und war vorher im Haus der Tochter.</p>
     <p>Aufnahme auf Station ${p("G 3 B")}, Rückfragen unter Durchwahl ${p("4471")}.</p>
@@ -180,6 +187,12 @@ export async function druckPdfs(browser) {
     aus[nur ? "engNur" : "eng"] = join(ordner, `schwaerzen-eng${nur ? "-nur" : ""}.pdf`);
     // printBackground: sonst dunkelt Edge weißen Text ab, damit er auf Papier lesbar bleibt
     writeFileSync(aus[nur ? "engNur" : "eng"], await seite.pdf({ preferCSSPageSize: true, printBackground: true }));
+  }
+  for (const nur of [false, true]) {
+    const n = ENGE_SEITEN.length;
+    await seite.setContent(SEHR_ENGE_SEITEN.map((s, i) => `<section class="s${n + i}">${engeSeite(s, n + i, nur)}</section>`).join(""));
+    aus[nur ? "sehrEngNur" : "sehrEng"] = join(ordner, `schwaerzen-sehr-eng${nur ? "-nur" : ""}.pdf`);
+    writeFileSync(aus[nur ? "sehrEngNur" : "sehrEng"], await seite.pdf({ preferCSSPageSize: true, printBackground: true }));
   }
   for (const nur of [false, true]) {
     await seite.setContent(leereSeite(nur));

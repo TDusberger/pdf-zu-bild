@@ -188,3 +188,45 @@ Angeregt durch den Nachtrag „Wechsel zwischen PDFs“ im Bericht des Anonymit�
   - **Lage:** Jedes Rechteck liegt auf seiner Zeile und nur über der Stelle, auch bei Stellen mit Leerzeichen. Im gespeicherten PNG (100 dpi) sind alle Tintenpixel der Stellen reines Schwarz.
 - **Beobachtung für das Paket:** Bricht die Zeile direkt nach „zuletzt“ um („…, zuletzt⏎Gärtnermeisterin.“), findet 1.5.0 den Beruf nicht; in derselben Zeile schon. pdf-zu-bild übernimmt Umbrüche am Rand in den Seitentext. Deshalb tritt das in PDFs auf, und die Testzeile ist so kurz, dass sie nicht umbricht. Ob das Paket Umbrüche hier überbrücken soll oder pdf-zu-bild Randumbrüche zusammenfügen soll wie der Anonymisierer, ist offen. Ich habe nichts davon nachgebaut.
 - **Ergebnis:** `npm test` ergibt 302 bestanden und 0 fehlgeschlagen, `npm run check` ist grün.
+
+## Nachtrag: personendaten-erkennung v1.5.2 (30.12.2026)
+
+- **Umstellung:** `npm install github:TDusberger/personendaten-erkennung#v1.5.2` hat `package.json` und die Sperrdatei direkt auf 1.5.2 gesetzt (Commit 9195b22). Der Versionstest prüft jetzt 1.5.2, die README nennt die Version.
+- **Typen und Wortlisten:** Die 40 Typen und die Quellen sind dieselben wie in 1.5.0, jeder Typ hat weiter eine Bezeichnung. Neue Wortlisten gibt es nicht; geändert hat sich nur die von Hand gepflegte Berufsliste. Service Worker und Lizenzanzeige bleiben deshalb unverändert, `npm run check` prüft beides und ist grün.
+
+  | | v1.5.0 | v1.5.2 |
+  |---|--:|--:|
+  | Erkennung und Wortlisten (nachgeladen) | 2.073.866 Byte | 2.088.531 Byte |
+  | davon Berufeliste aus Wikidata | 65.724 Byte | 65.724 Byte |
+
+  `index.html`, Start-JavaScript (458.655 Byte), Start-CSS, `sw.js` und Lizenzanzeige sind gleich groß geblieben.
+- **Vergleich mit v1.5.0 auf allen zehn Schwärzen-Testdateien**, beide Arten des Dokuments, je ein Aufruf je Dokument wie im Browser (522 Funde gegen 524):
+  - **Weg:** „Nichtraucher“ nach „verheiratet, 2 Kinder,“ im Arztbrief, bisher eine unsichere Angehörige. Das war ein falscher Treffer; der Arztbrief-Test prüft jetzt auch, dass er nicht wiederkommt.
+  - **Neu:** „Lageristin“ nach „früher“ und „Gärtnermeisterin“ nach dem Umbruch hinter „zuletzt“, beide Beruf, wahrscheinlich. Beide sind richtig. Ihre Rechtecke liegen auf ihrer Zeile und nur über der Stelle.
+  - **Sonst gleich:** Alle übrigen 520 Funde sind in Typ, Text, Sicherheit und Rechtecken unverändert; keine Sicherheit hat sich geändert.
+- **„zuletzt⏎Beruf“:** Die erste Zeile der Verlaufsnotiz ist jetzt so lang, dass sie im PDF genau nach „zuletzt“ umbricht. Ein neuer Test prüft, dass der Seitentext wirklich „zuletzt⏎Gärtnermeisterin.“ enthält. Der Beruf wird in beiden Arten gefunden, und im gespeicherten PNG ist er vollständig schwarz. „Lageristin“ steht jetzt ebenfalls in der Liste der erwarteten Stellen.
+- **Ergebnis:** `npm test` ergibt 303 bestanden und 0 fehlgeschlagen, `npm run check` ist grün.
+
+## Nachtrag: Sehr enge Tabellenspalten wie im Anonymisierer (30.12.2026)
+
+- **Übernommen** aus dem Anonymisierer (Auftrag 31, Commit f880b30) in [src/schwaerzen/text.ts](src/schwaerzen/text.ts), Herkunft jeweils im Kommentar:
+  - `zellenTrennen` mit den Anpassungen von dort: Eine Spaltengrenze bestätigen nur Zeilen desselben Blocks, Zeilen im Blocksatz bestätigen keine Spalte, und eine Lücke an einer Spaltengrenze darf schmaler als ein Leerzeichen sein (0,5 pt Toleranz statt 1 pt).
+  - `spaltenanfang`: Eine Lücke im Tabellenkopf ab 0,1 Schriftgrößen gilt als Spaltengrenze, wenn mindestens zwei weitere Zeilen desselben Blocks dort einen Zellanfang oder ein rechtsbündiges Ende haben.
+- **Zwei Abweichungen vom Anonymisierer**, beide auf den Testseiten nötig:
+  - **Blocksatz:** Dort trennt jede Lücke über einer Schriftgröße eine Zeile in Abschnitte. In der zweispaltigen Gegenprobe aus LibreOffice sind die Wortlücken im Blocksatz aber 11,5 pt breit bei 11 pt Schrift. Die Zeile zählte dann nicht als Blocksatz, bestätigte eine Spalte, und aus der Zeile darunter wurde „03.02.2026 in⇥der Ambulanz vorgestellt.“. Hier gilt jetzt jede Folge von mindestens drei Stücken mit gleich breiten Lücken bis zu zwei Schriftgrößen als Blocksatz; eine anders breite Lücke (Spaltenzwischenraum) beendet die Folge.
+  - **Negativer Nachlauf:** Bei 2 pt in Excel-Art sind im Kopf „Personalnummer Fallnummer Bemerkung“ beide Lücken schmaler als ein Leerzeichen. Der erste Durchgang rechnet die ganze Minderbreite dem Schnitt vor „Bemerkung“ zu; das vordere Stück ist dann 1,3 pt zu schmal, und im zweiten Durchgang war kein Schnitt mehr zulässig. Ein solcher negativer Nachlauf gilt jetzt als Spielraum nach unten, das letzte Stück ist mindestens so breit wie seine Glyphen.
+- **Neue Test-PDF** `schwaerzen-sehr-eng.pdf` (gedruckt mit Edge): die engen Tabellen wie bisher, mit 2, 4, 6 und 12 pt Abstand, wie Word und wie Excel, mit und ohne Rahmenlinien, also 16 Tabellen.
+
+  | Abstand | vorher | jetzt |
+  |---|---|---|
+  | 2 pt | keine Tabelle erkannt, Nummern ohne Vorschlag oder als Patientennummer | alle 4 Tabellen richtig |
+  | 4 pt | mit Rahmen richtig, ohne Rahmen keine Tabelle | alle 4 Tabellen richtig |
+  | 6 und 12 pt | richtig | richtig |
+
+  Neue Prüfungen:
+  - **Vorschläge:** In allen 16 Tabellen sind Art und Sicherheit je Zelle gleich. Personal- und Fallnummern sind sicher und haben die Art ihrer Spalte, die Namen sind Patient.
+  - **Lage:** Jedes Rechteck sitzt auf seinem Textstück und reicht in keine Nachbarzelle derselben Zeile; das gilt jetzt auch für die bisherigen engen Tabellen. Im gespeicherten PNG sind alle Namen und Nummern rein schwarz.
+  - **spaltenanfang:** Künstliche Textstücke mit Kopflücken von 0,12 Schriftgrößen. Mit zwei bestätigenden Zeilen (Anfänge oder rechtsbündige Enden) entstehen Spalten und Tabulatoren für leere Zellen, ohne Bestätigung nicht. Auf den PDF-Seiten ändert spaltenanfang nichts, weil ihre Kopflücken schon mindestens 0,15 Schriftgrößen breit sind.
+- **Bisherige Seiten zeichengleich:** 102 bisherige Seiten aus 49 PDFs ergeben Zeichen für Zeichen denselben Seitentext wie vorher. Dazu gehören alle Test-PDFs, die 17 LibreOffice-PDFs aus Word und Excel samt Gegenproben und 12 weitere LibreOffice-PDFs mit 2, 4 und 12 pt. Die LibreOffice-Tabellen waren schon vorher bei 2 pt richtig, weil LibreOffice jede Zelle als eigenes Textstück schreibt.
+- **Größe:** Die Startdateien sind gleich groß geblieben. Der nachgeladene Teil mit den Vorschlägen wächst von 9.241 auf 10.871 Byte.
+- **Ergebnis:** `npm test` ergibt 308 bestanden und 0 fehlgeschlagen, `npm run check` ist grün.

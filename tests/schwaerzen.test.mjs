@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { getDocument, OPS as PDFJS_OPS } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { browserStarten, gruppe, PROJEKT, TMP } from "./hilfen.mjs";
 import { dunkel, durchgesickert, gleich, nurSchwarz, pngLesen, schwarz, zugeschnitten } from "./png.mjs";
-import { ANGABEN, ARZTBRIEF_FREI, druckPdfs, ENGE_SEITEN, FREI_150, LEERE_ARTEN, MIETE, NEU_150, engeTabelle, handPdf, leereTabelle, TABELLE, TABELLE_ZUSATZ } from "./schwaerzen-pdf.mjs";
+import { ANGABEN, ARZTBRIEF_FREI, druckPdfs, ENGE_SEITEN, FREI_150, SEHR_ENGE_SEITEN, LEERE_ARTEN, MIETE, NEU_150, engeTabelle, handPdf, leereTabelle, TABELLE, TABELLE_ZUSATZ } from "./schwaerzen-pdf.mjs";
 import { bedienungsMaengel } from "./schwaerzen-maengel.mjs";
 import { serverStarten } from "./vercel-server.mjs";
 
@@ -663,7 +663,7 @@ export async function ausfuehren() {
     await vorschlagen(p, true);
     const funde = await p.$$eval(".sw-stelle", (l) => l.map((k) => `${k.querySelector("b").textContent.replace(/^\d+\. /, "")}: ${k.querySelector("span").textContent}`));
     const falsch = funde.filter((f) => ARZTBRIEF_FREI.some((w) => f.includes(w)) || f.startsWith("Persönliches Merkmal"));
-    g.pruefe("Arztbrief: Patient vorgeschlagen; „Klinik für Innere Medizin“, „Institut für Pathologie“, „Rückenschule“ und „verheiratet, 2 Kinder“ nicht",
+    g.pruefe("Arztbrief: Patient vorgeschlagen; „Klinik für Innere Medizin“, „Institut für Pathologie“, „Rückenschule“ und „verheiratet, 2 Kinder, Nichtraucher“ nicht",
       !falsch.length && funde.some((f) => f.includes("Ludwig Brandstätter")), falsch.length ? `vorgeschlagen: ${falsch.join(" | ")}` : `${funde.length} Funde`);
     g.abschnitt(`Arztbrief, alle Funde: ${funde.join(" | ")}`);
     await zu();
@@ -813,55 +813,93 @@ export async function ausfuehren() {
   };
 
   // ---------- Enge Tabellen wie aus Word und Excel: Spalten, leere Zellen, Lage der Schwärzungen ----------
-  async function engeTabellen() {
+  // sehr: die PDF mit 2, 4, 6 und 12 pt Abstand (Anonymisierer-Auftrag 31), sonst 6, 10 und 20 pt
+  async function engeTabellen(sehr = false) {
     // Seitentext und Erkennung direkt in Node, wie im Browser (src/schwaerzen/text.ts ohne DOM)
     const { seitentextBauen, stelleZuRechtecken } = await import("../src/schwaerzen/text.ts");
     const erkennung = await import("personendaten-erkennung");
     await erkennung.ladeWoerterbuecher();
-    const doc = await getDocument({ data: new Uint8Array(readFileSync(pdf.eng)), verbosity: 0 }).promise;
-    const falsch = [], verrutscht = [];
+    const liste = sehr ? SEHR_ENGE_SEITEN : ENGE_SEITEN, versatz = sehr ? ENGE_SEITEN.length : 0;
+    const titel = sehr ? "Sehr enge Tabellen (Word, Excel; 2, 4, 6, 12 pt; mit und ohne Rahmen)" : "Enge Tabellen (Word, Excel; 6, 10, 20 pt; mit und ohne Rahmen)";
+    const doc = await getDocument({ data: new Uint8Array(readFileSync(sehr ? pdf.sehrEng : pdf.eng)), verbosity: 0 }).promise;
+    const falsch = [], verrutscht = [], beruehrt = [];
     let platzhalter = 0, elemente = 0;
-    const halbleer = new Set(), endeLeer = new Set();
-    for (let i = 0; i < ENGE_SEITEN.length; i++) {
+    const halbleer = new Set(), endeLeer = new Set(), muster = new Map();
+    for (let i = 0; i < liste.length; i++) {
       const seite = await doc.getPage(i + 1), inhalt = await seite.getTextContent(), breite = await breitenVon(seite);
       const st = seitentextBauen(inhalt.items.filter((x) => "str" in x), breite);
       platzhalter += (st.text.match(/–/g) ?? []).length;
       const funde = erkennung.erkenneStufe1(st.text);
-      const typ = (w) => { const k = st.text.indexOf(w); return k < 0 ? "nicht im Text" : funde.find((f) => f.start <= k && f.ende >= k + w.length)?.typ ?? "kein Vorschlag"; };
-      const { abstand, art } = ENGE_SEITEN[i];
+      const fund = (w) => { const k = st.text.indexOf(w); return k < 0 ? undefined : funde.find((f) => f.start <= k && f.ende >= k + w.length); };
+      const typ = (w) => st.text.includes(w) ? fund(w)?.typ ?? "kein Vorschlag" : "nicht im Text";
+      const { abstand, art } = liste[i];
       const wo = (rahmen) => `${art} ${abstand} pt ${rahmen ? "mit" : "ohne"} Rahmen`;
-      for (const rahmen of [true, false]) engeTabelle(i, rahmen).forEach(([name, pnr, fnr], z) => {
-        // Zeile 2 (letzte Zellen leer): Seit 1.4.1 geht der Spaltenkopf vor „Nummer nach dem Namen“ (Nr. 20)
-        if (z === 1) endeLeer.add(typ(pnr));
-        if (z === 2) { // Zeile mit nur einer gefüllten Zelle: Wert gehört laut Paket zu keiner Spalte, bleibt aber Person
-          if (!/^(PATIENT|PERSON|ANGEHOERIGER|PERSONAL)$/.test(typ(name))) falsch.push(`${wo(rahmen)} ${name}: ${typ(name)}`);
-          halbleer.add(typ(name));
-          return;
-        }
-        // Zeilen 1, 2, 4 und 5 – die beiden letzten nach der halbleeren Zeile (personendaten-erkennung Nr. 18, ab 1.3.1)
-        for (const [wert, soll] of [[pnr, "PERSONALNUMMER"], [fnr, "FALLNUMMER"]]) if (wert && typ(wert) !== soll) falsch.push(`${wo(rahmen)} ${wert}: ${typ(wert)}`);
-      });
-      // Jedes Element steht an seiner Stelle, sein Rechteck auf seinen Textkoordinaten
+      for (const rahmen of [true, false]) {
+        const zeilen = engeTabelle(versatz + i, rahmen);
+        // Vorschläge der Tabelle (Art und Sicherheit je Zelle), unabhängig von den Werten: in allen Tabellen gleich?
+        muster.set(wo(rahmen), zeilen.map((z) => z.slice(0, 3).map((w) => w === null ? "leer" : `${typ(w.split("<br>")[0])} ${fund(w.split("<br>")[0])?.sicherheit ?? ""}`).join(", ")).join(" / "));
+        zeilen.forEach(([name, pnr, fnr], z) => {
+          // Zeile 2 (letzte Zellen leer): Seit 1.4.1 geht der Spaltenkopf vor „Nummer nach dem Namen“ (Nr. 20)
+          if (z === 1) endeLeer.add(typ(pnr));
+          if (z === 2) { // Zeile mit nur einer gefüllten Zelle: Wert gehört laut Paket zu keiner Spalte, bleibt aber Person
+            if (!/^(PATIENT|PERSON|ANGEHOERIGER|PERSONAL)$/.test(typ(name))) falsch.push(`${wo(rahmen)} ${name}: ${typ(name)}`);
+            halbleer.add(typ(name));
+            return;
+          }
+          // Zeilen 1, 2, 4 und 5 – die beiden letzten nach der halbleeren Zeile (personendaten-erkennung Nr. 18, ab 1.3.1)
+          for (const [wert, soll] of [[pnr, "PERSONALNUMMER"], [fnr, "FALLNUMMER"]]) if (wert && typ(wert) !== soll) falsch.push(`${wo(rahmen)} ${wert}: ${typ(wert)}`);
+        });
+      }
+      // Jedes Element steht an seiner Stelle, sein Rechteck auf seinen Textkoordinaten und nicht über den Glyphen der
+      // Nachbarzellen derselben Grundlinie
+      const glyphenEnde = (e) => e.transform[4] + (e.nachlauf > 0 ? e.width - e.nachlauf : e.width);
       for (const s of st.stuecke) {
         const e = s.element, [, , , d, x, y] = e.transform;
         elemente++;
         const r = stelleZuRechtecken(st, s.start, s.start + e.str.length, inhalt.styles, breite);
         const sitzt = r.length === 1 && r[0].x1 <= x && r[0].x2 >= x + e.width && r[0].y1 <= y && r[0].y2 >= y + 0.6 * d && r[0].x2 - r[0].x1 <= e.width + 0.3 * d;
         if (st.text.slice(s.start, s.start + e.str.length) !== e.str || !sitzt) verrutscht.push(`S. ${i + 1} „${e.str}“`);
+        const nachbarn = st.stuecke.map((t) => t.element).filter((n) => n !== e && Math.abs(n.transform[5] - y) < 0.5);
+        if (r.length && nachbarn.some((n) => r[0].x1 < glyphenEnde(n) - 0.05 && r[0].x2 > n.transform[4] + 0.05)) beruehrt.push(`S. ${i + 1} „${e.str}“`);
       }
     }
-    g.pruefe("Enge Tabellen (Word, Excel; 6, 10, 20 pt; mit und ohne Rahmen): Nummern mit dem Typ ihrer Spalte, auch nach einer Zeile mit nur einer gefüllten Zelle, nach leerer Mitte und mit leeren Zellen am Ende",
-      !falsch.length, falsch.join(" | ") || `12 Tabellen; halbleere Zeile: ${[...halbleer]}; letzte Zellen leer: ${[...endeLeer]}`);
-    g.pruefe("Enge Tabellen: kein Platzhalter im Seitentext, jedes Element und sein Rechteck sitzen an ihrer Stelle",
-      platzhalter === 0 && elemente > 200 && !verrutscht.length, verrutscht.join(" | ") || `${elemente} Elemente`);
+    g.pruefe(`${titel}: Nummern mit dem Typ ihrer Spalte, auch nach einer Zeile mit nur einer gefüllten Zelle, nach leerer Mitte und mit leeren Zellen am Ende`,
+      !falsch.length, falsch.join(" | ") || `${liste.length * 2} Tabellen; halbleere Zeile: ${[...halbleer]}; letzte Zellen leer: ${[...endeLeer]}`);
+    if (sehr) g.pruefe(`${titel}: in allen Tabellen dieselben Vorschläge (Art und Sicherheit je Zelle)`, new Set(muster.values()).size === 1,
+      [...new Set(muster.values())].map((m) => `${[...muster].filter(([, v]) => v === m).map(([k]) => k).join(", ")}: ${m}`).join(" ‖ "));
+    g.pruefe(`${titel}: kein Platzhalter im Seitentext, jedes Element und sein Rechteck sitzen an ihrer Stelle, kein Rechteck über einer Nachbarzelle`,
+      platzhalter === 0 && elemente > 200 && !verrutscht.length && !beruehrt.length, [...verrutscht, ...beruehrt.map((b) => `berührt Nachbarn: ${b}`)].join(" | ") || `${elemente} Elemente`);
+
+    if (sehr) {
+      // Kopf mit Lücken von 1,2 pt bei 10 pt (schmaler als 0,15 Schriftgrößen) aus Textelementen, Glyphen 0,5 breit:
+      // Spaltengrenze nur, wenn mindestens zwei Zeilen darunter dort beginnen oder rechtsbündig enden (spaltenanfang)
+      const el = (zeilen) => zeilen.flatMap((z, k) => z.filter(Boolean).map(([str, x]) => ({ str, dir: "ltr", width: str.length * 5, height: 10,
+        transform: [10, 0, 0, 10, x, 800 - k * 14], fontName: "F", hasEOL: false })));
+      const kopf = [["Station", 50], ["Zimmer", 86.2], ["Fallnummer", 117.4]];
+      const faelle = [
+        ["Anfänge bestätigt", [kopf, [["3B", 50], ["12", 86.2], ["4712801", 117.4]], [["4C", 50], null, ["4712802", 117.4]], [["2A", 50], ["07", 86.2], ["4712803", 117.4]]],
+          "Station\tZimmer\tFallnummer\n3B\t12\t4712801\n4C\t\t4712802\n2A\t07\t4712803"],
+        ["rechtsbündige Enden bestätigt", [kopf, [["3B", 50], ["12", 106.2], ["4712801", 132.4]], [["4C", 50], null, ["4712802", 132.4]], [["2A", 50], ["7", 111.2], ["4712803", 132.4]]],
+          "Station\tZimmer\tFallnummer\n3B\t12\t4712801\n4C\t\t4712802\n2A\t7\t4712803"],
+        ["nicht bestätigt: Kopf bleibt eine Zeile ohne Spalten", [kopf, [["3B", 50], ["12", 95], ["4712801", 140]], [["4C", 50], null, ["4712802", 140]], [["2A", 50], ["07", 95], ["4712803", 140]]],
+          "StationZimmerFallnummer\n3B\t12\t4712801\n4C\t4712802\n2A\t07\t4712803"],
+      ];
+      const abweichend = faelle.flatMap(([name, z, soll]) => {
+        const t = seitentextBauen(el(z), () => 500);
+        const passt = t.stuecke.every((x) => t.text.slice(x.start, x.start + x.element.str.length) === x.element.str);
+        return t.text === soll && passt ? [] : [`${name}: ${JSON.stringify(t.text)}`];
+      });
+      g.pruefe("Sehr enge Spalten im Kopf (Lücke 0,12 Schriftgrößen): Spalte, wenn zwei Zeilen darunter dort beginnen oder rechtsbündig enden, sonst nicht",
+        !abweichend.length, abweichend.join(" | "));
+    }
 
     // Im Browser: Namen und Nummern aller Tabellen im gespeicherten Bild vollständig schwarz
     const [a, b] = await Promise.all([kontext(), kontext()]);
-    const n = ENGE_SEITEN.length, seiten = Array.from({ length: n }, (_, k) => k + 1);
-    await Promise.all([laden(a.p, pdf.eng, n), laden(b.p, pdf.engNur, n)]);
+    const n = liste.length, seiten = Array.from({ length: n }, (_, k) => k + 1);
+    await Promise.all([laden(a.p, sehr ? pdf.sehrEng : pdf.eng, n), laden(b.p, sehr ? pdf.sehrEngNur : pdf.engNur, n)]);
     await Promise.all([einstellen(a.p, 100, false), einstellen(b.p, 100, false)]);
     await vorschlagen(a.p, true);
-    await a.p.screenshot({ path: join(TMP, "sw-eng.png"), fullPage: true });
+    if (!sehr) await a.p.screenshot({ path: join(TMP, "sw-eng.png"), fullPage: true });
     await a.p.click(".sw-fertig");
     await bearbeiten(a.p, ...seiten.slice(1));
     const offen = [];
@@ -870,7 +908,7 @@ export async function ausfuehren() {
       const d = durchgesickert(bild, nur);
       if (!d.gleichGross || d.tinte < 100 || d.offen) offen.push(`Seite ${nr}: ${d.offen} von ${d.tinte} Pixeln offen`);
     }
-    g.pruefe("Enge Tabellen, PNG 100 dpi: alle Tintenpixel der Namen und Nummern sind reines Schwarz", !offen.length, offen.join(" | "));
+    g.pruefe(`${titel}, PNG 100 dpi: alle Tintenpixel der Namen und Nummern sind reines Schwarz`, !offen.length, offen.join(" | "));
     await Promise.all([a.zu(), b.zu()]);
   }
 
@@ -956,6 +994,8 @@ export async function ausfuehren() {
     const seite = await doc.getPage(1), inhalt = await seite.getTextContent(), breite = await breitenVon(seite);
     const st = seitentextBauen(inhalt.items.filter((x) => "str" in x), breite);
     const falsch = [], verrutscht = [], frei = [];
+    g.pruefe("v1.5.2: die erste Zeile bricht im PDF nach „zuletzt“ um, der Beruf steht am Anfang der nächsten Zeile",
+      st.text.includes("zuletzt\nGärtnermeisterin."), JSON.stringify(st.text.slice(st.text.indexOf("zuletzt"), st.text.indexOf("zuletzt") + 26)));
     for (const [art, spalte] of [["medizin", 1], ["allgemein", 2]]) {
       const funde = erkennung.erkenneStufe1(st.text, { kontext: art });
       for (const zeile of NEU_150) {
@@ -978,7 +1018,7 @@ export async function ausfuehren() {
         if (k < 0 || f) frei.push(`${art} „${w}“: ${k < 0 ? "nicht im Text" : `${f.typ} „${f.text}“`}`);
       }
     }
-    g.pruefe("v1.5.0, Verlaufsnotiz: Beruf, Arbeitgeber, Einrichtung, Station „G 3 B“, Durchwahl, „Mitte Januar 2027“, Initialen, Probennummer mit Art und Sicherheit, in beiden Arten des Dokuments",
+    g.pruefe("v1.5.0 und v1.5.2, Verlaufsnotiz: Berufe (auch „zuletzt⏎Gärtnermeisterin“), Arbeitgeber, Einrichtung, Station „G 3 B“, Durchwahl, „Mitte Januar 2027“, Initialen, Probennummer mit Art und Sicherheit, in beiden Arten des Dokuments",
       !falsch.length, falsch.join(" | ") || `${NEU_150.length} Stellen je Art`);
     g.pruefe("v1.5.0: keine falschen Treffer bei „Nichtraucher“, „Haus der Tochter“, „Mitte des Monats“, „auf der 7“, „Raucher“, „Diabetiker“", !frei.length, frei.join(" | "));
     g.pruefe("v1.5.0: jedes neue Rechteck auf seiner Zeile und nur über der Stelle, auch bei Stellen mit Leerzeichen („G 3 B“, „LB 2207-118“)", !verrutscht.length, verrutscht.join(" | "));
@@ -1007,7 +1047,7 @@ export async function ausfuehren() {
       typName("ADRESSE") === "Straße, Postfach" && typName("AUFTRAGSNUMMER") === "Auftrags- oder Labornummer" && typName("PATIENT") === "Person (Patient, Betroffene)"
       && ["ANGEHOERIGER", "ARZT", "PFLEGE", "PERSONAL", "PERSON"].every((t) => typName(t).startsWith("Person (")));
     const paket = JSON.parse(readFileSync(join(PROJEKT, "node_modules/personendaten-erkennung/package.json"), "utf8")).version;
-    g.pruefe("personendaten-erkennung installiert in Version 1.5.0", paket === "1.5.0", paket);
+    g.pruefe("personendaten-erkennung installiert in Version 1.5.2", paket === "1.5.2", paket);
     const quelle = readFileSync(join(PROJEKT, "src/schwaerzen/vorschlaege.ts"), "utf8");
     const ops = [...quelle.match(/OPS = \{([^}]*)\}/)[1].matchAll(/(\w+): (\d+)/g)];
     g.pruefe("OPS-Nummern stimmen mit der installierten pdf.js-Version überein", ops.length === 5 && ops.every(([, k, v]) => PDFJS_OPS[k] === Number(v)));
@@ -1021,8 +1061,8 @@ export async function ausfuehren() {
       lauf("Nachladen", nachladen),
     ]);
     await Promise.all([lauf("Fehlerfall", fehlerfall), lauf("Unterbrechen", unterbrechen), lauf("Ränder", raender), lauf("Lebenslauf", lebenslauf), lauf("Ohne Funde", ohneFunde), lauf("Warnung", warnung)]);
-    await lauf("Neu in 1.5.0", neu150);
-    await Promise.all([lauf("Tabelle", tabelle), lauf("Enge Tabellen", engeTabellen), lauf("Sicherheit", sicherheit), lauf("Leere Zellen", leereZellen)]);
+    await Promise.all([lauf("Neu in 1.5.0", neu150), lauf("Sehr enge Tabellen", () => engeTabellen(true))]);
+    await Promise.all([lauf("Tabelle", tabelle), lauf("Enge Tabellen", () => engeTabellen()), lauf("Sicherheit", sicherheit), lauf("Leere Zellen", leereZellen)]);
     g.pruefe("Keine CSP-Verstöße und Skriptfehler", !befunde.fehler.length, befunde.fehler.join(" | "));
     g.pruefe("Keine Anfragen an andere Adressen", !befunde.fremd.length, befunde.fremd.join(", "));
     const falsch = server.protokoll.filter((a) => a.status !== 200 && a.status !== 0);
