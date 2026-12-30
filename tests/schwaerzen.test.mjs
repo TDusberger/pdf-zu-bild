@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { getDocument, OPS as PDFJS_OPS } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { browserStarten, gruppe, PROJEKT, TMP } from "./hilfen.mjs";
 import { dunkel, durchgesickert, gleich, nurSchwarz, pngLesen, schwarz, zugeschnitten } from "./png.mjs";
-import { ANGABEN, ARZTBRIEF_FREI, druckPdfs, ENGE_SEITEN, LEERE_ARTEN, MIETE, engeTabelle, handPdf, leereTabelle, TABELLE, TABELLE_ZUSATZ } from "./schwaerzen-pdf.mjs";
+import { ANGABEN, ARZTBRIEF_FREI, druckPdfs, ENGE_SEITEN, FREI_150, LEERE_ARTEN, MIETE, NEU_150, engeTabelle, handPdf, leereTabelle, TABELLE, TABELLE_ZUSATZ } from "./schwaerzen-pdf.mjs";
 import { bedienungsMaengel } from "./schwaerzen-maengel.mjs";
 import { serverStarten } from "./vercel-server.mjs";
 
@@ -947,6 +947,54 @@ export async function ausfuehren() {
     await Promise.all([a.zu(), b.zu()]);
   }
 
+  // ---------- Neu in personendaten-erkennung 1.5.0: Berufe, Einrichtungen, Stationen, Durchwahl, ungefähre Daten ----------
+  async function neu150() {
+    const { seitentextBauen, stelleZuRechtecken } = await import("../src/schwaerzen/text.ts");
+    const erkennung = await import("personendaten-erkennung");
+    await erkennung.ladeWoerterbuecher();
+    const doc = await getDocument({ data: new Uint8Array(readFileSync(pdf.neu150)), verbosity: 0 }).promise;
+    const seite = await doc.getPage(1), inhalt = await seite.getTextContent(), breite = await breitenVon(seite);
+    const st = seitentextBauen(inhalt.items.filter((x) => "str" in x), breite);
+    const falsch = [], verrutscht = [], frei = [];
+    for (const [art, spalte] of [["medizin", 1], ["allgemein", 2]]) {
+      const funde = erkennung.erkenneStufe1(st.text, { kontext: art });
+      for (const zeile of NEU_150) {
+        const [wert, , , sicherheit] = zeile, typ = zeile[spalte];
+        const f = funde.find((x) => x.text.replace(/\s+/g, " ") === wert);
+        if (!f || f.typ !== typ || f.sicherheit !== sicherheit) { falsch.push(`${art} „${wert}“: ${f ? `${f.typ} (${f.sicherheit})` : "kein Vorschlag"} statt ${typ} (${sicherheit})`); continue; }
+        // Lage: ein Rechteck auf der Grundlinie, innerhalb der Elemente, auf die die Stelle fällt
+        const el = st.stuecke.filter((s) => s.start < f.ende && s.start + s.element.str.length > f.start).map((s) => s.element);
+        const r = stelleZuRechtecken(st, f.start, f.ende, inhalt.styles, breite);
+        const sitzt = r.length === 1 && el.length && el.every((e) => {
+          const [, , , d, x, y] = e.transform;
+          return r[0].y1 <= y && r[0].y1 >= y - 0.45 * d && r[0].y2 >= y + 0.6 * d;
+        }) && r[0].x1 >= Math.min(...el.map((e) => e.transform[4])) - 2 && r[0].x2 <= Math.max(...el.map((e) => e.transform[4] + e.width)) + 2
+          && r[0].x2 - r[0].x1 < wert.length * 10; // nicht die ganze Zeile
+        if (!sitzt) verrutscht.push(`${art} „${wert}“: ${JSON.stringify(r)}`);
+      }
+      for (const w of FREI_150) {
+        const k = st.text.indexOf(w);
+        const f = funde.find((x) => x.start < k + w.length && x.ende > k);
+        if (k < 0 || f) frei.push(`${art} „${w}“: ${k < 0 ? "nicht im Text" : `${f.typ} „${f.text}“`}`);
+      }
+    }
+    g.pruefe("v1.5.0, Verlaufsnotiz: Beruf, Arbeitgeber, Einrichtung, Station „G 3 B“, Durchwahl, „Mitte Januar 2027“, Initialen, Probennummer mit Art und Sicherheit, in beiden Arten des Dokuments",
+      !falsch.length, falsch.join(" | ") || `${NEU_150.length} Stellen je Art`);
+    g.pruefe("v1.5.0: keine falschen Treffer bei „Nichtraucher“, „Haus der Tochter“, „Mitte des Monats“, „auf der 7“, „Raucher“, „Diabetiker“", !frei.length, frei.join(" | "));
+    g.pruefe("v1.5.0: jedes neue Rechteck auf seiner Zeile und nur über der Stelle, auch bei Stellen mit Leerzeichen („G 3 B“, „LB 2207-118“)", !verrutscht.length, verrutscht.join(" | "));
+
+    // Im Browser: alle Stellen im gespeicherten Bild vollständig schwarz (Vorgabe „Medizinisch“)
+    const [a, b] = await Promise.all([kontext(), kontext()]);
+    await Promise.all([laden(a.p, pdf.neu150, 1), laden(b.p, pdf.neu150Nur, 1)]);
+    await Promise.all([einstellen(a.p, 100, false), einstellen(b.p, 100, false)]);
+    await vorschlagen(a.p, true);
+    await a.p.click(".sw-fertig");
+    const [bild, nur] = await Promise.all([speichern(a.p, 1), speichern(b.p, 1)]);
+    const d = durchgesickert(bild, nur);
+    g.pruefe("v1.5.0, PNG 100 dpi: alle Tintenpixel der neuen Stellen sind reines Schwarz", d.gleichGross && d.tinte >= 100 && !d.offen, `${d.offen} von ${d.tinte} Pixeln offen`);
+    await Promise.all([a.zu(), b.zu()]);
+  }
+
   try {
     // Jeder Typ des Pakets hat eine eigene Bezeichnung (tsc prüft das schon über Record<ErsetzTyp, string>; hier zur Laufzeit)
     const { ERSETZ_TYPEN } = await import("personendaten-erkennung");
@@ -959,7 +1007,7 @@ export async function ausfuehren() {
       typName("ADRESSE") === "Straße, Postfach" && typName("AUFTRAGSNUMMER") === "Auftrags- oder Labornummer" && typName("PATIENT") === "Person (Patient, Betroffene)"
       && ["ANGEHOERIGER", "ARZT", "PFLEGE", "PERSONAL", "PERSON"].every((t) => typName(t).startsWith("Person (")));
     const paket = JSON.parse(readFileSync(join(PROJEKT, "node_modules/personendaten-erkennung/package.json"), "utf8")).version;
-    g.pruefe("personendaten-erkennung installiert in Version 1.4.2", paket === "1.4.2", paket);
+    g.pruefe("personendaten-erkennung installiert in Version 1.5.0", paket === "1.5.0", paket);
     const quelle = readFileSync(join(PROJEKT, "src/schwaerzen/vorschlaege.ts"), "utf8");
     const ops = [...quelle.match(/OPS = \{([^}]*)\}/)[1].matchAll(/(\w+): (\d+)/g)];
     g.pruefe("OPS-Nummern stimmen mit der installierten pdf.js-Version überein", ops.length === 5 && ops.every(([, k, v]) => PDFJS_OPS[k] === Number(v)));
@@ -973,6 +1021,7 @@ export async function ausfuehren() {
       lauf("Nachladen", nachladen),
     ]);
     await Promise.all([lauf("Fehlerfall", fehlerfall), lauf("Unterbrechen", unterbrechen), lauf("Ränder", raender), lauf("Lebenslauf", lebenslauf), lauf("Ohne Funde", ohneFunde), lauf("Warnung", warnung)]);
+    await lauf("Neu in 1.5.0", neu150);
     await Promise.all([lauf("Tabelle", tabelle), lauf("Enge Tabellen", engeTabellen), lauf("Sicherheit", sicherheit), lauf("Leere Zellen", leereZellen)]);
     g.pruefe("Keine CSP-Verstöße und Skriptfehler", !befunde.fehler.length, befunde.fehler.join(" | "));
     g.pruefe("Keine Anfragen an andere Adressen", !befunde.fremd.length, befunde.fremd.join(", "));

@@ -154,3 +154,37 @@ Angeregt durch den Nachtrag „Wechsel zwischen PDFs“ im Bericht des Anonymit�
 - **Keine neuen Typen:** Die neuen Spaltenköpfe gehören zu bestehenden Typen oder haben keinen. Jeder Typ hat weiter eine Bezeichnung.
 - **Nr. 20 wirkt hier:** In den engen Tabellen ist die Nummer in der Zeile mit leeren Zellen am Ende jetzt eine Personalnummer statt einer Patientennummer. Die Ausnahme im Test ist aufgehoben: Alle Nummern der zwölf Tabellen müssen den Typ ihrer Spalte haben.
 - **Ergebnis:** `npm test` ergibt 298 bestanden und 0 fehlgeschlagen. Die Startdateien sind gleich groß geblieben, die nachgeladenen Wortlisten wachsen um rund 2 KB.
+
+## Nachtrag: personendaten-erkennung v1.5.0 (30.12.2026)
+
+- **Umstellung:** `npm install github:TDusberger/personendaten-erkennung#v1.5.0` hat package.json und die Sperrdatei auf 1.5.0 gesetzt (Commit bc3b1c0). Der Versionstest prüft 1.5.0, die README nennt die Version.
+- **Keine neuen Typen:** `ERSETZ_TYPEN` ist dieselbe Liste wie in 1.4.2. Der Test „jeder Typ hat eine Bezeichnung“ läuft unverändert und besteht.
+- **Neue Wortliste `berufe-wikidata`** (Wikidata, CC0):
+  - **Auslieferung:** lokal unter `assets/erkennung/`, nur nachgeladen. Sie steht in der Nachladeliste des Service Workers und ist nach dem ersten Gebrauch offline verfügbar.
+  - **Lizenz:** Die Quelle erscheint von selbst in der Lizenzanzeige; `check-build-web.mjs` prüft das.
+  - **Sicherheit:** kein fremder Host, CSP unverändert.
+  - **Größe:**
+
+    | | v1.4.2 | v1.5.0 |
+    |---|--:|--:|
+    | Erkennung und Wortlisten | 1.995.882 Byte (gepackt 804 KB) | 2.073.866 Byte (gepackt 833 KB) |
+    | davon Berufeliste | – | 65.724 Byte (gepackt 25 KB) |
+    | Lizenzanzeige (nachgeladen) | 8.134 Byte | 8.759 Byte |
+    | `sw.js` | 4.064 Byte | 4.111 Byte |
+
+    `index.html`, Start-JavaScript (458.655 Byte) und Start-CSS sind gleich groß geblieben.
+- **Vergleich mit v1.4.2 auf den Schwärzen-Testdateien:**
+  - **Geprüft:** neun Test-PDFs (Druck-PDF, Lebenslauf, Arztbrief, Tabelle, enge Tabellen, leere Zellen, Mietsache, Seite ohne Funde, Hand-PDF), beide Arten des Dokuments, je ein Aufruf je Dokument wie im Browser.
+  - **Ergebnis:** In beiden Fassungen sind es 494 Funde, in Typ, Text, Sicherheit und Rechtecken gleich. Es gibt also keine neuen Vorschläge und keine neuen falschen Treffer.
+- **Neue Testseite für 1.5.0** (erfundene Verlaufsnotiz, Abschnitt „Neu in 1.5.0“, 4 Prüfungen):
+  - **Funde:** 11 Stellen in beiden Arten des Dokuments, mit v1.4.2 waren es auf demselben Text 4. Mit Sicherheit:
+    - Beruf: „Gärtnermeisterin“ wahrscheinlich, „Orgelbauerin“ sicher (wie bisher);
+    - Arbeitgeber „Spedition Ostermann“: wahrscheinlich;
+    - Einrichtungen „Residenz Am Lindenpark“ und „Radiologie am Markt Speyer“: wahrscheinlich;
+    - Station „G 3 B“, Durchwahl „4471“ und Probennummer „LB 2207-118“: sicher;
+    - „Mitte Januar 2027“ und Initialen „K.M.“: wahrscheinlich; „K.M.“ ist medizinisch Patient, allgemein Person;
+    - „Marlene Quastberg“: unsicher (wie bisher).
+  - **Keine falschen Treffer** bei „Nichtraucher“, „Raucher“, „Diabetiker“, „im Haus der Tochter“, „Mitte des Monats“ und „auf der 7“.
+  - **Lage:** Jedes Rechteck liegt auf seiner Zeile und nur über der Stelle, auch bei Stellen mit Leerzeichen. Im gespeicherten PNG (100 dpi) sind alle Tintenpixel der Stellen reines Schwarz.
+- **Beobachtung für das Paket:** Bricht die Zeile direkt nach „zuletzt“ um („…, zuletzt⏎Gärtnermeisterin.“), findet 1.5.0 den Beruf nicht; in derselben Zeile schon. pdf-zu-bild übernimmt Umbrüche am Rand in den Seitentext. Deshalb tritt das in PDFs auf, und die Testzeile ist so kurz, dass sie nicht umbricht. Ob das Paket Umbrüche hier überbrücken soll oder pdf-zu-bild Randumbrüche zusammenfügen soll wie der Anonymisierer, ist offen. Ich habe nichts davon nachgebaut.
+- **Ergebnis:** `npm test` ergibt 302 bestanden und 0 fehlgeschlagen, `npm run check` ist grün.

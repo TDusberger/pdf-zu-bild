@@ -109,6 +109,38 @@ function leereSeite(nur) {
     <h1 style="font:16pt Arial">Belegung mit leeren Zellen</h1><p style="font:11pt Arial">Wie Word:</p>${tabelle(0)}<p style="font:11pt Arial">Wie Excel:</p>${tabelle(1)}`;
 }
 
+// Neu in personendaten-erkennung 1.5.0 (erfundene Verlaufsnotiz): [Stelle, Typ medizinisch, Typ allgemein, Sicherheit].
+// v1.4.2 fand davon nur „Orgelbauerin“, „Marlene Quastberg“ und Teile von „Mitte Januar 2027“ und „LB 2207-118“.
+export const NEU_150 = [
+  ["Spedition Ostermann", "ARBEITGEBER", "ARBEITGEBER", "wahrscheinlich"],
+  ["Gärtnermeisterin", "BERUF", "BERUF", "wahrscheinlich"],
+  ["Orgelbauerin", "BERUF", "BERUF", "sicher"],
+  ["Residenz Am Lindenpark", "EINRICHTUNG", "EINRICHTUNG", "wahrscheinlich"],
+  ["G 3 B", "STATION", "STATION", "sicher"],
+  ["4471", "TELEFON", "TELEFON", "sicher"],
+  ["Mitte Januar 2027", "DATUM", "DATUM", "wahrscheinlich"],
+  ["K.M.", "PATIENT", "PERSON", "wahrscheinlich"],
+  ["Radiologie am Markt Speyer", "EINRICHTUNG", "EINRICHTUNG", "wahrscheinlich"],
+  ["LB 2207-118", "AUFTRAGSNUMMER", "AUFTRAGSNUMMER", "sicher"],
+  ["Marlene Quastberg", "PERSON", "PERSON", "unsicher"],
+];
+/** Gegenbeispiele aus den Änderungen von 1.5.0: dürfen nicht vorgeschlagen werden. */
+export const FREI_150 = ["Nichtraucher", "Haus der Tochter", "Mitte des Monats", "auf der 7", "Raucher", "Diabetiker"];
+function seite150(nur) {
+  const p = (t) => NEU_150.some(([w]) => w === t) ? `<span class="p">${t}</span>` : t;
+  return `<style>@page{size:A4;margin:20mm}body{margin:0;font:10pt Arial;color:#000}${nur ? "*{color:#fff} .p{color:#000}" : ""}</style>
+    <h1 style="font:14pt Arial">Verlaufsnotiz</h1>
+    <p>Sozialanamnese: verwitwet, früher Lageristin bei ${p("Spedition Ostermann")}, zuletzt ${p("Gärtnermeisterin")}.</p>
+    <p>Beruf: ${p("Orgelbauerin")}</p>
+    <p>Die Patientin lebt seit März in der ${p("Residenz Am Lindenpark")} und war vorher im Haus der Tochter.</p>
+    <p>Aufnahme auf Station ${p("G 3 B")}, Rückfragen unter Durchwahl ${p("4471")}.</p>
+    <p>Wiedervorstellung ${p("Mitte Januar 2027")}, Kontrolle Mitte des Monats.</p>
+    <p>Fall 1: ${p("K.M.")}, 54 Jahre. Röntgen bei ${p("Radiologie am Markt Speyer")}.</p>
+    <p>Probennummer ${p("LB 2207-118")} an das Labor.</p>
+    <p>Vielen Dank, Ihre ${p("Marlene Quastberg")} (Nachtdienst)</p>
+    <p>Er war Raucher, ist jetzt Nichtraucher und Diabetiker, die Werte lagen auf der 7.</p>`;
+}
+
 // Mietsache (erfunden) für Sicherheit und Art des Dokuments: Seite 1 mit einer unsicheren Nummer, Seite 2 mit zwei unsicheren
 // Namen. „Herrn Konrad Ulmenhof“ ist medizinisch PATIENT, allgemein PERSON.
 export const MIETE = {
@@ -153,6 +185,11 @@ export async function druckPdfs(browser) {
     await seite.setContent(leereSeite(nur));
     aus[nur ? "leereNur" : "leere"] = join(ordner, `schwaerzen-leere-zellen${nur ? "-nur" : ""}.pdf`);
     writeFileSync(aus[nur ? "leereNur" : "leere"], await seite.pdf({ preferCSSPageSize: true, printBackground: true }));
+  }
+  for (const nur of [false, true]) {
+    await seite.setContent(seite150(nur));
+    aus[nur ? "neu150Nur" : "neu150"] = join(ordner, `schwaerzen-150${nur ? "-nur" : ""}.pdf`);
+    writeFileSync(aus[nur ? "neu150Nur" : "neu150"], await seite.pdf({ preferCSSPageSize: true, printBackground: true }));
   }
   await seite.setContent(`<style>@page{size:A4;margin:25mm}body{margin:0;font:11pt Arial}.u{break-after:page}</style>${MIETSEITEN}`);
   aus.miete = join(ordner, "schwaerzen-miete.pdf");
