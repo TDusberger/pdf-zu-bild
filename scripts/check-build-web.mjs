@@ -15,7 +15,8 @@
 //     prefers-color-scheme, kein color-scheme dark, kein farbschema.js; theme-color #f2f3f2; Favicon „Schlüsselloch“
 //  7) gemeinsame Kopfleiste: Kopie src/gemeinsam/kopf unverändert (Prüfsumme), Kopfleiste eingesetzt
 //  8) Schwärzen: Erkennung und Wortlisten nur nachgeladen (nicht in Startdateien und Precache), Quellen der
-//     Wortlisten vollständig in der Anzeige „Lizenzen“, Lizenztexte aus dem Paket unverändert mitgeliefert
+//     Wortlisten vollständig in der Anzeige „Lizenzen“, Lizenztexte aus dem Paket unverändert mitgeliefert;
+//     ebenso der Lizenzhinweis und Lizenztext von pdf-textaufbereitung
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { anzahlExporte } from "../src/workerMuster.ts";
@@ -158,9 +159,11 @@ else {
   for (const q of QUELLEN) for (const feld of ["was", "quelle", "stand", "lizenz", "url", "lizenztext"]) {
     if (q[feld] && !s.includes(q[feld])) fehler(`${lizenzDatei}: Angabe „${feld}“ zu „${q.was}“ fehlt`);
   }
+  if (!s.includes("pdf-textaufbereitung-LICENSE.txt")) fehler(`${lizenzDatei}: Lizenzhinweis zu pdf-textaufbereitung fehlt`);
 }
 const paket = "node_modules/personendaten-erkennung";
-const lizenztexte = [...readdirSync(`${paket}/lizenztexte`).map((d) => [d, `${paket}/lizenztexte/${d}`]), ["personendaten-erkennung-LICENSE.txt", `${paket}/LICENSE`]];
+const lizenztexte = [...readdirSync(`${paket}/lizenztexte`).map((d) => [d, `${paket}/lizenztexte/${d}`]), ["personendaten-erkennung-LICENSE.txt", `${paket}/LICENSE`],
+  ["pdf-textaufbereitung-LICENSE.txt", "node_modules/pdf-textaufbereitung/LICENSE"]];
 for (const [name, quelle] of lizenztexte) {
   if (!dateien.includes(`lizenztexte/${name}`)) fehler(`Lizenztext fehlt: lizenztexte/${name}`);
   else if (!readFileSync(join(OUT, "lizenztexte", name)).equals(readFileSync(quelle))) fehler(`lizenztexte/${name}: weicht vom Original im Paket ab`);

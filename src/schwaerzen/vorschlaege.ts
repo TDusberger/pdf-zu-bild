@@ -1,37 +1,22 @@
 // Personenbezogene Angaben in der Textebene finden und auf Rechtecke abbilden. Alles läuft im Browser;
 // Erkennung und Wortlisten werden erst hier nachgeladen (eigene Dateien vom selben Server).
-import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
+import type { PDFDocumentProxy } from "pdfjs-dist";
+import { breitenMesser, glyphenbreiten, paareLesen } from "pdf-textaufbereitung";
 import { seitentextBauen, stelleZuRechtecken, type Glyphenbreite, type Schriftstil, type Seitentext, type Textelement } from "./text";
 import type { Fund, Modell } from "./modell";
 import { LADEFEHLER, type Art } from "./texte";
 
-/** Nummern aus pdfjs.OPS. Der Import der ganzen Tabelle würde in der Startdatei landen; ein Test vergleicht die Werte. */
-export const OPS = { save: 10, restore: 11, setFont: 37, setGState: 9, showText: 44 };
+/**
+ * Nummern aus pdfjs.OPS, die glyphenbreiten und paareLesen (Unterschneidung) brauchen. Der Import der ganzen Tabelle
+ * würde in der Startdatei landen; ein Test vergleicht die Werte.
+ */
+export const OPS = { save: 10, restore: 11, setFont: 37, setGState: 9, showText: 44, beginText: 31, setTextMatrix: 42, moveText: 40, setCharSpacing: 33, setWordSpacing: 34, setHScale: 35 };
 
-/** Breite je Zeichen aus den Glyphen, die die Seite wirklich zeichnet (genauer als mit einer Ersatzschrift zu messen). */
-async function glyphenbreiten(seite: PDFPageProxy, breiten: Map<string, number>): Promise<void> {
-  const { fnArray, argsArray } = await seite.getOperatorList();
-  let schrift = "";
-  const stapel: string[] = [];
-  fnArray.forEach((fn, i) => {
-    const args = argsArray[i];
-    if (fn === OPS.save) stapel.push(schrift);
-    else if (fn === OPS.restore) schrift = stapel.pop() ?? schrift;
-    else if (fn === OPS.setFont) schrift = args[0];
-    else if (fn === OPS.setGState) {
-      for (const [k, v] of args[0] as [string, unknown][]) if (k === "Font") schrift = (v as string[])[0];
-    } else if (fn === OPS.showText) {
-      for (const g of args[0] as ({ unicode?: string; width?: number } | number)[]) {
-        if (typeof g === "object" && g?.unicode && typeof g.width === "number") breiten.set(`${schrift}\n${g.unicode}`, g.width);
-      }
-    }
-  });
-}
-
-function breitenMesser(breiten: Map<string, number>): Glyphenbreite {
+/** Breite eines Zeichens in einer Ersatzschrift (1/1000 der Schriftgröße), wenn die Seite die Glyphe nicht zeichnet. */
+function ersatzMesser(): (z: string) => number | undefined {
   const ctx = document.createElement("canvas").getContext("2d");
   if (ctx) ctx.font = "1000px Arial, sans-serif";
-  return (schrift, z) => breiten.get(`${schrift}\n${z}`) ?? ctx?.measureText(z).width;
+  return (z) => ctx?.measureText(z).width;
 }
 
 interface Seitendaten { nr: number; ab: number; text: Seitentext; stile: Record<string, Schriftstil>; breite: Glyphenbreite }
@@ -53,6 +38,7 @@ export async function vorschlaegeErmitteln(doc: PDFDocumentProxy, modell: Modell
   }
 
   const seiten: Seitendaten[] = [];
+  const messe = ersatzMesser();
   const ohneText = new Set<number>(), mitFormular = new Set<number>();
   let gesamt = "";
   for (let nr = 1; nr <= doc.numPages; nr++) {
@@ -70,10 +56,11 @@ export async function vorschlaegeErmitteln(doc: PDFDocumentProxy, modell: Modell
       ohneText.add(nr);
       continue;
     }
-    const breiten = new Map<string, number>();
-    await glyphenbreiten(seite, breiten);
-    const breite = breitenMesser(breiten);
-    const text = seitentextBauen(elemente, breite); // Glyphenbreiten trennen Tabellenzellen, die pdf.js zusammengefasst hat
+    // Breite je Zeichen und verschobene Buchstabenpaare aus den Zeichenbefehlen trennen Tabellenzellen, die pdf.js
+    // zusammengefasst hat; ohne die Paare zerfallen enge Tabellen aus Edge an falschen Stellen
+    const befehle = await seite.getOperatorList();
+    const breite = breitenMesser(glyphenbreiten(OPS, befehle), messe);
+    const text = seitentextBauen(elemente, { breite, paare: paareLesen(OPS, befehle) });
     if (gesamt) gesamt += "\n\n";
     seiten.push({ nr, ab: gesamt.length, text, stile: inhalt.styles as Record<string, Schriftstil>, breite });
     gesamt += text.text;

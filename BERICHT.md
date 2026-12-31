@@ -230,3 +230,36 @@ Angeregt durch den Nachtrag „Wechsel zwischen PDFs“ im Bericht des Anonymit�
 - **Bisherige Seiten zeichengleich:** 102 bisherige Seiten aus 49 PDFs ergeben Zeichen für Zeichen denselben Seitentext wie vorher. Dazu gehören alle Test-PDFs, die 17 LibreOffice-PDFs aus Word und Excel samt Gegenproben und 12 weitere LibreOffice-PDFs mit 2, 4 und 12 pt. Die LibreOffice-Tabellen waren schon vorher bei 2 pt richtig, weil LibreOffice jede Zelle als eigenes Textstück schreibt.
 - **Größe:** Die Startdateien sind gleich groß geblieben. Der nachgeladene Teil mit den Vorschlägen wächst von 9.241 auf 10.871 Byte.
 - **Ergebnis:** `npm test` ergibt 308 bestanden und 0 fehlgeschlagen, `npm run check` ist grün.
+
+## Nachtrag: pdf-textaufbereitung v1.0.0 und personendaten-erkennung v1.5.4 (31.12.2026)
+
+- **Vergleichsstand vor dem Umbau:** Seitentext und Vorschläge (Typ, Text, Sicherheit, Begründung, Rechtecke) in beiden Arten des Dokuments, je ein Aufruf je Dokument wie im Browser. Erfasst sind alle 22 PDFs, die die Tests erzeugen, darunter die engen und sehr engen Tabellen, sowie 29 LibreOffice-PDFs aus Word und Excel samt Gegenproben: 51 PDFs, 110 Seiten, 2.492 Funde.
+- **Umstellung:** `npm install github:TDusberger/personendaten-erkennung#v1.5.4` (Commit 1fc6e76) und `npm install github:TDusberger/pdf-textaufbereitung#v1.0.0` (Commit 39bcac7), beide ausdrücklich. Versionstests für beide Pakete.
+- **personendaten-erkennung 1.5.4 allein** (mit der alten Aufbereitung) ändert auf allen 51 PDFs nichts: 2.492 Funde, alle gleich. Die 40 Typen, die Quellen und die Wortlisten sind dieselben wie in 1.5.2, nur der Regelcode ist neu. Der nachgeladene Teil zur Erkennung wächst von 2.088.531 auf 2.092.276 Byte.
+- **pdf-textaufbereitung** lädt nichts nach. Der Code steckt im nachgeladenen Teil zum Schwärzen, den der Service Worker schon kennt. Neu sind der Lizenzhinweis (MIT) in „Lizenzen“ und der Lizenztext unter `/lizenztexte/`; `npm run check` prüft beides.
+- **Umbau:**
+  - [src/schwaerzen/text.ts](src/schwaerzen/text.ts) ist nur noch eine dünne Schicht über `textebeneBauen` und `stelleZuRechtecken` aus dem Paket, mit `spaltenOhneKopf: true`.
+  - [vorschlaege.ts](src/schwaerzen/vorschlaege.ts) liest Glyphenbreiten und Buchstabenpaare über `glyphenbreiten`, `breitenMesser` und `paareLesen(OPS, befehle)` aus derselben Befehlsliste. Die eigene Tabelle `OPS` hat dafür sechs Nummern mehr, und der Test vergleicht alle elf mit pdf.js.
+- **Vergleich nachher** (nur durch die Aufbereitung): 44 von 110 Seiten haben einen anderen Text, die Funde steigen von 2.492 auf 2.620. Bei den Funden, die es vorher und nachher gibt, hat sich weder ein Typ noch eine Sicherheit geändert. Einzeln mit Ursache:
+  1. **Mehrzeilige Zellen** (`zellenZusammenfassen` ist nicht im Paket):
+     - **Text:** Ein in seiner Zelle umbrochener Name steht jetzt auf zwei Zeilen, zum Beispiel `Yasemin⇥481185⇥4711105⏎Oberreit`.
+     - **Vorschläge:** Je Art fallen 64 Vorschläge weg und werden durch je zwei ersetzt. Das sind 58-mal „Yasemin Oberreit“ in den engen und sehr engen Tabellen und je 2-mal „Ludwig Brandstätter“, „Konrad Ulmenhof“ und „Henrike Falkenrath“ in der Word-Tabelle aus LibreOffice mit schmaler Namensspalte.
+     - **Sicherheit:** Der zweite Teil ist sicher, wenn in seiner Zeile andere Zellen weiterlaufen („Brandstätter“, „Ulmenhof“). Steht er allein in der Zeile, ist er nur unsicher: „Oberreit“ 58-mal und „Falkenrath“ 2-mal je Art.
+     - **Abdeckung:** Kein Wort verliert seine Schwärzung, jedes Rechteck sitzt auf seiner Zeile.
+     - **Rückmeldung:** Das steht als Nr. 1 in [TEXTAUFBEREITUNG-RUECKMELDUNG.md](TEXTAUFBEREITUNG-RUECKMELDUNG.md), nachgebaut ist nichts.
+  2. **Blocksatz:** In der zweispaltigen Gegenprobe und im Fließtext unter dem Briefkopf hat die alte Fassung Blocksatz-Zeilen an den gedehnten Wortlücken in Stücke geteilt. Der Text blieb dabei gleich, aber die Teilungsstellen lagen falsch. Das Paket lässt diese Zeilen ganz.
+     - **Verschoben:** 51 Rechtecke je Art, um bis zu 4,87 pt.
+     - **Abdeckung:** Vorher ließen 23 Funde bis zu 1,56 pt einer Glyphe frei, etwa das „D“ von „Dr. med. Joachim Wendelstein“ und die „0“ von „03.02.2026“. Jetzt ist keiner davon offen.
+  3. **Geteilte Zellstücke in engen Edge-Tabellen:** Das Paket gibt einem geteilten Stück die Breite seiner Glyphen, ohne die Lücke vor der nächsten Zelle. 20 Rechtecke je Art enden deshalb bis zu 3,42 pt früher, nämlich am letzten Buchstaben statt mitten in der Lücke, zum Beispiel „Ludwig Brandstätter“. Bedeckt bleibt alles.
+  4. **Nur Text, Vorschläge gleich:**
+     - In den 12 Excel-Tabellen aus LibreOffice steht die Bemerkungsspalte jetzt in ihrer Tabellenzeile (`Ludwig Brandstätter⇥483920⇥4711882⇥Kontrolle in`), bisher am Ende der Tabelle.
+     - Im Briefkopf stehen die zwei Blöcke jetzt nebeneinander mit Tabulator.
+     - Im Formular steht wieder `Fallnummer: 4711882` statt mit Tabulator, wie vor dem Nachtrag zu engen Tabellen. Der Vorschlag Fallnummer bleibt.
+- **Prüfung an den Glyphen:** Die Lage jeder Glyphe habe ich aus den Zeichenbefehlen berechnet, wie pdf.js sie zeichnet. Damit lassen sich alle Funde vorher und nachher prüfen, auch auf den LibreOffice-PDFs ohne „nur“-Fassung.
+  - **Nachher** ist jeder Fund ganz bedeckt. Die einzige Ausnahme sind 0,13 pt Vorbreite am „r“ von „Ludwig Brandstätter“ in einer sehr engen Tabelle; das Rechteck dort ist unverändert und im PNG-Test rein schwarz.
+  - **Glyphen der alten Funde:** Jede Glyphe, die vorher unter einem Rechteck lag, liegt auch nachher unter einem.
+  - **Fremde Glyphen:** Rechtecke reichen weiter nur in Satzzeichen direkt am Wort. Das war vorher an 57 Stellen so, jetzt an 53.
+- **Neue Prüfung:** In den engen und sehr engen Tabellen wird jeder Teil eines umbrochenen Namens als Person vorgeschlagen. Die Meldung nennt die Sicherheit („Yasemin“ sicher, „Oberreit“ unsicher).
+- **Größe:** `index.html`, Start-JavaScript (458.655 Byte) und Start-CSS sind gleich groß geblieben. Der nachgeladene Teil mit den Vorschlägen wächst von 10.871 auf 17.184 Byte, die Lizenzanzeige (nur beim Aufklappen) von 8.759 auf 8.959 Byte. `sw.js` wächst um 47 Byte, weil der neue Lizenztext in der Dateiliste steht.
+- **Rückmeldungen zur Textaufbereitung** stehen ab jetzt nur noch in [TEXTAUFBEREITUNG-RUECKMELDUNG.md](TEXTAUFBEREITUNG-RUECKMELDUNG.md).
+- **Ergebnis:** `npm test` ergibt 311 bestanden und 0 fehlgeschlagen, `npm run check` ist grün.

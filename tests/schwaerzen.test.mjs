@@ -796,20 +796,12 @@ export async function ausfuehren() {
     await zu();
   }
 
-  // Glyphenbreiten aus der Operatorliste, wie src/schwaerzen/vorschlaege.ts sie misst (hier ohne Ersatzschrift)
-  const breitenVon = async (seite) => {
-    const { fnArray, argsArray } = await seite.getOperatorList();
-    const m = new Map(), stapel = [];
-    let schrift = "";
-    fnArray.forEach((fn, i) => {
-      const a = argsArray[i];
-      if (fn === PDFJS_OPS.save) stapel.push(schrift);
-      else if (fn === PDFJS_OPS.restore) schrift = stapel.pop() ?? schrift;
-      else if (fn === PDFJS_OPS.setFont) schrift = a[0];
-      else if (fn === PDFJS_OPS.setGState) { for (const [k, v] of a[0]) if (k === "Font") schrift = v[0]; }
-      else if (fn === PDFJS_OPS.showText) for (const z of a[0]) if (typeof z === "object" && z?.unicode && typeof z.width === "number") m.set(`${schrift}\n${z.unicode}`, z.width);
-    });
-    return (s, z) => m.get(`${s}\n${z}`);
+  // Glyphenbreiten und verschobene Buchstabenpaare aus der Operatorliste, wie src/schwaerzen/vorschlaege.ts sie über
+  // pdf-textaufbereitung liest (hier ohne Ersatzschrift)
+  const { glyphenbreiten, breitenMesser, paareLesen } = await import("pdf-textaufbereitung");
+  const glyphenVon = async (seite) => {
+    const befehle = await seite.getOperatorList();
+    return { breite: breitenMesser(glyphenbreiten(PDFJS_OPS, befehle)), paare: paareLesen(PDFJS_OPS, befehle) };
   };
 
   // ---------- Enge Tabellen wie aus Word und Excel: Spalten, leere Zellen, Lage der Schwärzungen ----------
@@ -824,16 +816,23 @@ export async function ausfuehren() {
     const doc = await getDocument({ data: new Uint8Array(readFileSync(sehr ? pdf.sehrEng : pdf.eng)), verbosity: 0 }).promise;
     const falsch = [], verrutscht = [], beruehrt = [];
     let platzhalter = 0, elemente = 0;
-    const halbleer = new Set(), endeLeer = new Set(), muster = new Map();
+    const halbleer = new Set(), endeLeer = new Set(), muster = new Map(), teile = new Set(), umbrochen = [];
     for (let i = 0; i < liste.length; i++) {
-      const seite = await doc.getPage(i + 1), inhalt = await seite.getTextContent(), breite = await breitenVon(seite);
-      const st = seitentextBauen(inhalt.items.filter((x) => "str" in x), breite);
+      const seite = await doc.getPage(i + 1), inhalt = await seite.getTextContent(), glyphen = await glyphenVon(seite);
+      const st = seitentextBauen(inhalt.items.filter((x) => "str" in x), glyphen);
       platzhalter += (st.text.match(/–/g) ?? []).length;
       const funde = erkennung.erkenneStufe1(st.text);
       const fund = (w) => { const k = st.text.indexOf(w); return k < 0 ? undefined : funde.find((f) => f.start <= k && f.ende >= k + w.length); };
       const typ = (w) => st.text.includes(w) ? fund(w)?.typ ?? "kein Vorschlag" : "nicht im Text";
       const { abstand, art } = liste[i];
       const wo = (rahmen) => `${art} ${abstand} pt ${rahmen ? "mit" : "ohne"} Rahmen`;
+      // Name über zwei Zeilen einer Zelle („Yasemin⏎Oberreit“; Word und Edge schreiben die Zelle ganz, dann die nächste):
+      // pdf-textaufbereitung fasst mehrzeilige Zellen nicht zusammen, jeder Teil muss für sich vorgeschlagen werden
+      for (const w of ["Yasemin", "Oberreit"]) for (let k = st.text.indexOf(w); k >= 0; k = st.text.indexOf(w, k + 1)) {
+        const f = funde.find((x) => x.start <= k && x.ende >= k + w.length);
+        if (!f || !/^(PATIENT|PERSON)$/.test(f.typ)) umbrochen.push(`${art} ${abstand} pt „${w}“: ${f?.typ ?? "kein Vorschlag"}`);
+        else teile.add(`${f.text.replace(/\s+/g, " ")}: ${f.typ} ${f.sicherheit}`);
+      }
       for (const rahmen of [true, false]) {
         const zeilen = engeTabelle(versatz + i, rahmen);
         // Vorschläge der Tabelle (Art und Sicherheit je Zelle), unabhängig von den Werten: in allen Tabellen gleich?
@@ -856,7 +855,7 @@ export async function ausfuehren() {
       for (const s of st.stuecke) {
         const e = s.element, [, , , d, x, y] = e.transform;
         elemente++;
-        const r = stelleZuRechtecken(st, s.start, s.start + e.str.length, inhalt.styles, breite);
+        const r = stelleZuRechtecken(st, s.start, s.start + e.str.length, inhalt.styles, glyphen.breite);
         const sitzt = r.length === 1 && r[0].x1 <= x && r[0].x2 >= x + e.width && r[0].y1 <= y && r[0].y2 >= y + 0.6 * d && r[0].x2 - r[0].x1 <= e.width + 0.3 * d;
         if (st.text.slice(s.start, s.start + e.str.length) !== e.str || !sitzt) verrutscht.push(`S. ${i + 1} „${e.str}“`);
         const nachbarn = st.stuecke.map((t) => t.element).filter((n) => n !== e && Math.abs(n.transform[5] - y) < 0.5);
@@ -865,6 +864,8 @@ export async function ausfuehren() {
     }
     g.pruefe(`${titel}: Nummern mit dem Typ ihrer Spalte, auch nach einer Zeile mit nur einer gefüllten Zelle, nach leerer Mitte und mit leeren Zellen am Ende`,
       !falsch.length, falsch.join(" | ") || `${liste.length * 2} Tabellen; halbleere Zeile: ${[...halbleer]}; letzte Zellen leer: ${[...endeLeer]}`);
+    g.pruefe(`${titel}: Name über zwei Zeilen einer Zelle, jeder Teil als Person vorgeschlagen`, !umbrochen.length && teile.size > 0,
+      umbrochen.join(" | ") || [...teile].join(", "));
     if (sehr) g.pruefe(`${titel}: in allen Tabellen dieselben Vorschläge (Art und Sicherheit je Zelle)`, new Set(muster.values()).size === 1,
       [...new Set(muster.values())].map((m) => `${[...muster].filter(([, v]) => v === m).map(([k]) => k).join(", ")}: ${m}`).join(" ‖ "));
     g.pruefe(`${titel}: kein Platzhalter im Seitentext, jedes Element und sein Rechteck sitzen an ihrer Stelle, kein Rechteck über einer Nachbarzelle`,
@@ -885,7 +886,7 @@ export async function ausfuehren() {
           "StationZimmerFallnummer\n3B\t12\t4712801\n4C\t4712802\n2A\t07\t4712803"],
       ];
       const abweichend = faelle.flatMap(([name, z, soll]) => {
-        const t = seitentextBauen(el(z), () => 500);
+        const t = seitentextBauen(el(z), { breite: () => 500 });
         const passt = t.stuecke.every((x) => t.text.slice(x.start, x.start + x.element.str.length) === x.element.str);
         return t.text === soll && passt ? [] : [`${name}: ${JSON.stringify(t.text)}`];
       });
@@ -918,8 +919,8 @@ export async function ausfuehren() {
     const erkennung = await import("personendaten-erkennung");
     await erkennung.ladeWoerterbuecher();
     const doc = await getDocument({ data: new Uint8Array(readFileSync(pdf.leere)), verbosity: 0 }).promise;
-    const seite = await doc.getPage(1), inhalt = await seite.getTextContent(), breite = await breitenVon(seite);
-    const st = seitentextBauen(inhalt.items.filter((x) => "str" in x), breite);
+    const seite = await doc.getPage(1), inhalt = await seite.getTextContent(), glyphen = await glyphenVon(seite);
+    const st = seitentextBauen(inhalt.items.filter((x) => "str" in x), glyphen);
     const funde = erkennung.erkenneStufe1(st.text);
     const zeilen = st.text.split("\n");
     const falsch = [], verrutscht = [];
@@ -938,8 +939,8 @@ export async function ausfuehren() {
       if (!f) return;
       // Lage: dasselbe Rechteck wie für das Element allein, ohne die Tabulatoren davor
       const stueck = st.stuecke.find((x) => x.start <= f.start && x.start + x.element.str.length >= f.ende);
-      const r1 = stelleZuRechtecken(st, f.start, f.ende, inhalt.styles, breite);
-      const r0 = stueck && stelleZuRechtecken({ text: stueck.element.str, stuecke: [{ ...stueck, start: 0 }] }, f.start - stueck.start, f.ende - stueck.start, inhalt.styles, breite);
+      const r1 = stelleZuRechtecken(st, f.start, f.ende, inhalt.styles, glyphen.breite);
+      const r0 = stueck && stelleZuRechtecken({ text: stueck.element.str, stuecke: [{ ...stueck, start: 0 }] }, f.start - stueck.start, f.ende - stueck.start, inhalt.styles, glyphen.breite);
       if (!stueck || st.text.slice(stueck.start, stueck.start + stueck.element.str.length) !== stueck.element.str || JSON.stringify(r1) !== JSON.stringify(r0) || r1.length !== 1)
         verrutscht.push(`${wo}: ${JSON.stringify(r1)} statt ${JSON.stringify(r0)}`);
     }));
@@ -965,7 +966,7 @@ export async function ausfuehren() {
         "Name\tPersonalnummer\tFallnummer\nLudwig Brandstätter\t560611\t4712601\n\t\t4712602"],
     ];
     const abweichend = faelle.flatMap(([name, z, soll]) => {
-      const t = seitentextBauen(el(z), () => 500);
+      const t = seitentextBauen(el(z), { breite: () => 500 });
       const passt = t.stuecke.every((s) => t.text.slice(s.start, s.start + s.element.str.length) === s.element.str);
       return t.text === soll && passt ? [] : [`${name}: ${JSON.stringify(t.text)}`];
     });
@@ -991,8 +992,8 @@ export async function ausfuehren() {
     const erkennung = await import("personendaten-erkennung");
     await erkennung.ladeWoerterbuecher();
     const doc = await getDocument({ data: new Uint8Array(readFileSync(pdf.neu150)), verbosity: 0 }).promise;
-    const seite = await doc.getPage(1), inhalt = await seite.getTextContent(), breite = await breitenVon(seite);
-    const st = seitentextBauen(inhalt.items.filter((x) => "str" in x), breite);
+    const seite = await doc.getPage(1), inhalt = await seite.getTextContent(), glyphen = await glyphenVon(seite);
+    const st = seitentextBauen(inhalt.items.filter((x) => "str" in x), glyphen);
     const falsch = [], verrutscht = [], frei = [];
     g.pruefe("v1.5.2: die erste Zeile bricht im PDF nach „zuletzt“ um, der Beruf steht am Anfang der nächsten Zeile",
       st.text.includes("zuletzt\nGärtnermeisterin."), JSON.stringify(st.text.slice(st.text.indexOf("zuletzt"), st.text.indexOf("zuletzt") + 26)));
@@ -1004,7 +1005,7 @@ export async function ausfuehren() {
         if (!f || f.typ !== typ || f.sicherheit !== sicherheit) { falsch.push(`${art} „${wert}“: ${f ? `${f.typ} (${f.sicherheit})` : "kein Vorschlag"} statt ${typ} (${sicherheit})`); continue; }
         // Lage: ein Rechteck auf der Grundlinie, innerhalb der Elemente, auf die die Stelle fällt
         const el = st.stuecke.filter((s) => s.start < f.ende && s.start + s.element.str.length > f.start).map((s) => s.element);
-        const r = stelleZuRechtecken(st, f.start, f.ende, inhalt.styles, breite);
+        const r = stelleZuRechtecken(st, f.start, f.ende, inhalt.styles, glyphen.breite);
         const sitzt = r.length === 1 && el.length && el.every((e) => {
           const [, , , d, x, y] = e.transform;
           return r[0].y1 <= y && r[0].y1 >= y - 0.45 * d && r[0].y2 >= y + 0.6 * d;
@@ -1047,10 +1048,12 @@ export async function ausfuehren() {
       typName("ADRESSE") === "Straße, Postfach" && typName("AUFTRAGSNUMMER") === "Auftrags- oder Labornummer" && typName("PATIENT") === "Person (Patient, Betroffene)"
       && ["ANGEHOERIGER", "ARZT", "PFLEGE", "PERSONAL", "PERSON"].every((t) => typName(t).startsWith("Person (")));
     const paket = JSON.parse(readFileSync(join(PROJEKT, "node_modules/personendaten-erkennung/package.json"), "utf8")).version;
-    g.pruefe("personendaten-erkennung installiert in Version 1.5.2", paket === "1.5.2", paket);
+    g.pruefe("personendaten-erkennung installiert in Version 1.5.4", paket === "1.5.4", paket);
+    const aufbereitung = JSON.parse(readFileSync(join(PROJEKT, "node_modules/pdf-textaufbereitung/package.json"), "utf8")).version;
+    g.pruefe("pdf-textaufbereitung installiert in Version 1.0.0", aufbereitung === "1.0.0", aufbereitung);
     const quelle = readFileSync(join(PROJEKT, "src/schwaerzen/vorschlaege.ts"), "utf8");
     const ops = [...quelle.match(/OPS = \{([^}]*)\}/)[1].matchAll(/(\w+): (\d+)/g)];
-    g.pruefe("OPS-Nummern stimmen mit der installierten pdf.js-Version überein", ops.length === 5 && ops.every(([, k, v]) => PDFJS_OPS[k] === Number(v)));
+    g.pruefe("OPS-Nummern (Glyphenbreiten und Unterschneidung) stimmen mit der installierten pdf.js-Version überein", ops.length === 11 && ops.every(([, k, v]) => PDFJS_OPS[k] === Number(v)));
     const lauf = async (name, fn) => {
       try { await fn(); } catch (e) { g.pruefe(`${name}: läuft durch`, false, String(e.message).split("\n").slice(0, 3).join(" ")); }
     };

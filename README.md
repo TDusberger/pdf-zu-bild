@@ -28,9 +28,9 @@ Werkzeug für **https://pdf.dusberger.com/**, das PDF-Seiten in PNG-Bilder umwan
 
 > **Vorschläge sind unvollständig.** Prüfen Sie jede Seite, bevor Sie das Ergebnis weitergeben. Nicht erkannt wird Text in Bildern und Scans („Keine Textebene“), in Stempeln, Handschrift, ausgefüllten Formularfeldern und Textanmerkungen. Der Name der PDF-Datei steht auch im Namen der gespeicherten Bilder.
 
-Die Suche läuft im Browser ([personendaten-erkennung](https://github.com/TDusberger/personendaten-erkennung), Version 1.5.2). Beim ersten Gebrauch lädt sie rund 0,8 MB Wortlisten vom selben Server, danach geht sie auch offline. Klappt das Laden nicht, nach Prüfen der Verbindung **Erneut suchen** wählen; die Seite muss dafür nicht neu geladen werden. Familienstand und Staatsangehörigkeit werden als „Persönliches Merkmal“ vorgeschlagen, wenn sie als Feld dastehen (Lebenslauf, Personalbogen), nicht in Anamnese oder Fließtext.
+Die Suche läuft im Browser ([personendaten-erkennung](https://github.com/TDusberger/personendaten-erkennung), Version 1.5.4). Beim ersten Gebrauch lädt sie rund 0,8 MB Wortlisten vom selben Server, danach geht sie auch offline. Klappt das Laden nicht, nach Prüfen der Verbindung **Erneut suchen** wählen; die Seite muss dafür nicht neu geladen werden. Familienstand und Staatsangehörigkeit werden als „Persönliches Merkmal“ vorgeschlagen, wenn sie als Feld dastehen (Lebenslauf, Personalbogen), nicht in Anamnese oder Fließtext.
 
-**Tabellen:** Spalten werden auch bei sehr engem Abstand erkannt (getestet ab 2 pt, mit und ohne Rahmenlinien, rechtsbündige Zahlen wie aus Excel, Zellen über mehrere Zeilen). Werte bekommen den Typ ihrer Spalte, z. B. Personal- oder Fallnummer, auch wenn Zellen davor leer sind (in Tabellen mit Kopf, mindestens drei Spalten und zwei Zeilen darunter; dieselbe Regel wie im Anonymisierer und im Anonymitäts-Check). Nicht sicher erkannt wird eine Tabellenzeile, in der nur eine Zelle gefüllt ist und deren Inhalt umbricht: Sie zählt als zwei Zeilen.
+**Tabellen:** Spalten werden auch bei sehr engem Abstand erkannt (getestet ab 2 pt, mit und ohne Rahmenlinien, rechtsbündige Zahlen wie aus Excel, Zellen über mehrere Zeilen). Werte bekommen den Typ ihrer Spalte, z. B. Personal- oder Fallnummer, auch wenn Zellen davor leer sind (in Tabellen mit Kopf, mindestens drei Spalten und zwei Zeilen darunter; dieselbe Regel wie im Anonymisierer und im Anonymitäts-Check). Den Seitentext mit Zeilen, Spalten und Tabellenzellen setzt [pdf-textaufbereitung](https://github.com/TDusberger/pdf-textaufbereitung) zusammen (Version 1.0.0), das auch Anonymisierer und Anonymitäts-Check nutzen. Ein Name, der in seiner Zelle umbricht, steht dort auf zwei Zeilen. Beide Teile werden vorgeschlagen und geschwärzt, der zweite oft nur als unsicher. Rückmeldungen zur Textaufbereitung stehen in [TEXTAUFBEREITUNG-RUECKMELDUNG.md](TEXTAUFBEREITUNG-RUECKMELDUNG.md).
 
 ### Früherer Bereich „Dokumente aus Ordnern“
 
@@ -67,7 +67,7 @@ Technik: Vite, TypeScript (ohne Framework), [pdf.js](https://mozilla.github.io/p
 | `src/texte.ts` | **alle** Texte: Platzhalter in `index.html` (`HTML`) und Laufzeittexte (`T`) |
 | `src/main.ts`, `src/pdf.ts`, `src/bild.ts` | Programm: Seiten rendern, Bilder erzeugen |
 | `src/zuschnitt.ts` | Ränder abschneiden, Seiten zusammenfügen (nachgeladen) |
-| `src/schwaerzen/` | Schwärzen, nachgeladen mit der ersten PDF: `text.ts` (Seitentext und Zuordnung zu Rechtecken), `vorschlaege.ts`, `modell.ts`, `editor.ts`, `index.ts` (Übersicht, Einbrennen), eigene Texte in `texte.ts` |
+| `src/schwaerzen/` | Schwärzen, nachgeladen mit der ersten PDF: `text.ts` (Seitentext und Zuordnung zu Rechtecken über pdf-textaufbereitung), `vorschlaege.ts`, `modell.ts`, `editor.ts`, `index.ts` (Übersicht, Einbrennen), eigene Texte in `texte.ts` |
 | `src/lizenzen.ts` | Quellen und Lizenzen der Wortlisten in der Fußzeile, geladen beim Aufklappen |
 | `src/plattform-web.ts` | Worker-Start, Service Worker, Kopfleiste; `vite.config.ts` bindet die Datei als `#plattform` ein |
 | `src/style.css`, `src/web.css` | Grundgestaltung bzw. Rahmen, Farben und Schriften wie www.dusberger.com |

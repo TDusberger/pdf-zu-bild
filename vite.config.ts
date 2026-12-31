@@ -78,7 +78,7 @@ function vorladehelferErsetzen(): Plugin {
   };
 }
 
-/** Lizenztexte aus personendaten-erkennung nach dist-web/lizenztexte/ (verlinkt aus src/lizenzen.ts). */
+/** Lizenztexte aus personendaten-erkennung und pdf-textaufbereitung nach dist-web/lizenztexte/ (verlinkt aus src/lizenzen.ts). */
 function lizenztexteKopieren(): Plugin {
   let ziel = "";
   return {
@@ -92,6 +92,7 @@ function lizenztexteKopieren(): Plugin {
       mkdirSync(ziel, { recursive: true });
       for (const d of readdirSync(join(paket, "lizenztexte"))) copyFileSync(join(paket, "lizenztexte", d), join(ziel, d));
       copyFileSync(join(paket, "LICENSE"), join(ziel, "personendaten-erkennung-LICENSE.txt"));
+      copyFileSync(resolve(WURZEL, "node_modules/pdf-textaufbereitung/LICENSE"), join(ziel, "pdf-textaufbereitung-LICENSE.txt"));
     },
   };
 }

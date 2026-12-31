@@ -1,4 +1,4 @@
-// Quellen und Lizenzen der Wortlisten aus personendaten-erkennung, angezeigt in „Lizenzen“ (gemeinsame Fußzeile;
+// pdf-textaufbereitung sowie Quellen und Lizenzen der Wortlisten aus personendaten-erkennung, angezeigt in „Lizenzen“ (gemeinsame Fußzeile;
 // Linkfarbe auf dem Blau kommt aus kopf.css).
 // Wird erst beim Aufklappen geladen, damit index.html nicht wächst. Die Lizenztexte liegen unter /lizenztexte/
 // (vite.config.ts kopiert sie aus dem Paket).
@@ -21,6 +21,8 @@ const eintrag = (name: string, ...teile: (string | Node)[]) => {
 };
 
 document.querySelector("#lizenzen .lizenzliste")!.append(
+  eintrag("pdf-textaufbereitung", "Seitentext aus der Textebene beim Schwärzen (Zeilen, Spalten, Tabellenzellen), © Thorsten Dusberger, ",
+    verweis("/lizenztexte/pdf-textaufbereitung-LICENSE.txt", "MIT-Lizenz"), "."),
   eintrag("personendaten-erkennung", "Erkennung von Personendaten beim Schwärzen, © Thorsten Dusberger, ",
     verweis("/lizenztexte/personendaten-erkennung-LICENSE.txt", "MIT-Lizenz"), ". Die Wortlisten darin haben eigene Lizenzen:"),
   ...QUELLEN.map((q) => eintrag(q.was,
