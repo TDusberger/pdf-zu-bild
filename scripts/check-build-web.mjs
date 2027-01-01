@@ -17,6 +17,9 @@
 //  8) Schwärzen: Erkennung und Wortlisten nur nachgeladen (nicht in Startdateien und Precache), Quellen der
 //     Wortlisten vollständig in der Anzeige „Lizenzen“, Lizenztexte aus dem Paket unverändert mitgeliefert;
 //     ebenso der Lizenzhinweis und Lizenztext von pdf-textaufbereitung
+//  9) Startdatei: pdf.js genau einmal in den Start-JavaScript-Dateien (zweimal kam bei einzelnen Builds
+//     aus der Git-Bash vor, Ursache offen), Start-JavaScript höchstens START_JS_GRENZE Byte
+// Aufruf: node scripts/check-build-web.mjs [Ordner]  (Vorgabe dist-web; ein anderer Ordner nur zum Testen der Prüfung)
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { anzahlExporte } from "../src/workerMuster.ts";
@@ -25,7 +28,7 @@ import { pruefsummePruefen } from "../src/gemeinsam/kopf/pruefsumme.mjs";
 import { QUELLEN } from "personendaten-erkennung/quellen";
 import { interneBegriffeZaehlen, quelltexteDurchsuchen } from "./interne-begriffe.mjs";
 
-const OUT = "dist-web";
+const OUT = process.argv[2] ?? "dist-web";
 const probleme = [];
 const fehler = (t) => probleme.push(t);
 
@@ -170,6 +173,24 @@ for (const [name, quelle] of lizenztexte) {
 }
 for (const q of QUELLEN) if (q.lizenztext && !dateien.includes(`lizenztexte/${q.lizenztext}`)) fehler(`„${q.was}“ verweist auf fehlenden Lizenztext ${q.lizenztext}`);
 
+// ---- 9) Startdatei: pdf.js nur einmal, Größe begrenzt ----
+// Merkmal: die Fehlermeldung zum Versionsabgleich mit dem Worker steht in jeder Kopie der pdf.js-API genau
+// einmal und bleibt beim Verkleinern erhalten
+const PDFJS_MERKMAL = "does not match the Worker version";
+const START_JS_GRENZE = 520_000; // normal rund 459.000 Byte
+const startJs = startDateien.filter((d) => d.endsWith(".js") && dateien.includes(d));
+const kopien = startJs.map((d) => [d, text(d).split(PDFJS_MERKMAL).length - 1]);
+const kopienGesamt = kopien.reduce((s, [, n]) => s + n, 0);
+if (kopienGesamt !== 1) {
+  fehler(`Startdatei: pdf.js steckt ${kopienGesamt}-mal im Start-JavaScript (${kopien.map(([d, n]) => `${d}: ${n}`).join(", ")}), erwartet genau einmal. ` +
+    `Bitte neu bauen („npm run build“) und erneut prüfen`);
+}
+const startGroesse = startJs.reduce((s, d) => s + statSync(join(OUT, d)).size, 0);
+if (startGroesse > START_JS_GRENZE) {
+  fehler(`Startdatei: Start-JavaScript ist ${startGroesse.toLocaleString("de-DE")} Byte groß, erlaubt sind höchstens ${START_JS_GRENZE.toLocaleString("de-DE")} Byte ` +
+    `(${startJs.join(", ")}). Steckt eine Bibliothek doppelt darin, oder ist etwas Großes in den Startteil gerutscht?`);
+}
+
 const kb = Math.round(dateien.reduce((s, d) => s + statSync(join(OUT, d)).size, 0) / 1024);
 if (probleme.length) {
   console.error(`✗ ${OUT}/ (${dateien.length} Dateien, ${kb} KB) – Prüfung fehlgeschlagen:\n  ` + probleme.join("\n  "));
@@ -177,5 +198,5 @@ if (probleme.length) {
 }
 console.log(
   `✓ ${OUT}/ (${dateien.length} Dateien, ${kb} KB): keine externen Ressourcen, keine internen Begriffe, ` +
-    `Worker als eigene Datei (${worker[0]}), Service Worker mit vollständiger Dateiliste, kein eval, Schriften und Lizenzen, nur helles Erscheinungsbild, gemeinsame Kopfleiste, Wortlisten nur nachgeladen, deren Lizenzen vollständig.`,
+    `Worker als eigene Datei (${worker[0]}), Service Worker mit vollständiger Dateiliste, kein eval, Schriften und Lizenzen, nur helles Erscheinungsbild, gemeinsame Kopfleiste, Wortlisten nur nachgeladen, deren Lizenzen vollständig, pdf.js einmal in der Startdatei (${startGroesse.toLocaleString("de-DE")} Byte).`,
 );

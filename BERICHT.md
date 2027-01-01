@@ -313,3 +313,19 @@ Umbrochene Namen in Tabellenzellen sind wieder je ein sicherer Vorschlag. Auf al
   Die 11 Byte mehr im Start-JavaScript kommen daher, dass die Knöpfe an der einzelnen Kachel ihre Seite jetzt an die Prüfung vor dem Speichern übergeben; sonst wären sie nicht gesperrt. `sw.js` nennt die zwei neuen Wortlisten, die Lizenzanzeige ihre Quellen.
 - **Ausreißer beim Bauen, wieder aufgetreten:** Nach `npm test` aus der Git-Bash war die Start-JavaScript-Datei zweimal 902.253 Byte groß; pdf.js steckte darin doppelt. Es reichte, den Zeitstempel einer Quelldatei zu ändern. Aus PowerShell ergab derselbe Stand immer 458.666 Byte, und danach auch die Git-Bash wieder. Ein Versuch mit einem anderen Pfad für den Alias `#plattform` blieb ohne klares Ergebnis, weil die Gegenprobe den Fehler nicht mehr zeigte; [vite.config.ts](vite.config.ts) ist unverändert. Der ausgelieferte Stand in `dist-web` ist der normale mit 458.666 Byte. Vercel baut unter Linux und sollte nicht betroffen sein. Eine Prüfung in `npm run check`, dass pdf.js nur einmal in der Startdatei steht, würde einen solchen Build abfangen.
 - **Ergebnis:** `npm test` ergibt 325 bestanden und 0 fehlgeschlagen (Web 89, Feinheiten 61, Schwärzen 159, Wechsel 16), `npm run check` ist grün.
+
+## Nachtrag: Schutz gegen doppeltes pdf.js im Build (01.01.2027)
+
+**Ergebnis:** `npm run check` schlägt jetzt fehl, wenn pdf.js mehr als einmal im Start-JavaScript steckt oder das Start-JavaScript größer als 520.000 Byte ist. An einer künstlich verdoppelten Kopie schlagen beide Prüfungen an, am sauberen Build keine. Die Ursache des doppelten pdf.js ist weiter offen.
+
+- **Prüfung** (Punkt 9 in [scripts/check-build-web.mjs](scripts/check-build-web.mjs)):
+  - **Merkmal:** Gezählt wird die Fehlermeldung „does not match the Worker version“. Sie steht in jeder Kopie von pdf.js genau einmal und bleibt beim Verkleinern erhalten. Geprüft werden alle JavaScript-Dateien, die `index.html` beim Start lädt. Erwartet wird genau 1; 0 schlägt also auch an.
+  - **Obergrenze:** 520.000 Byte für das Start-JavaScript, normal sind es 458.666 Byte. Die Meldung nennt die Größe, die Grenze und die Datei.
+  - **Zum Testen der Prüfung:** Das Skript nimmt wahlweise einen anderen Ordner als `dist-web` an (`node scripts/check-build-web.mjs <Ordner>`).
+- **Künstlicher Fall:** In einer Kopie von `dist-web` habe ich die Startdatei zweimal hintereinandergehängt (917.332 Byte). Die Prüfung endet mit Exit-Code 1 und meldet „pdf.js steckt 2-mal im Start-JavaScript“ sowie die Überschreitung der Grenze. Eine zweite Kopie mit nur 70.000 Byte Füllkommentar (528.670 Byte) meldet nur die Größe.
+- **Sauberer Build:** `npm test` mit 325 bestanden, 0 fehlgeschlagen, danach `npm run check` grün: „pdf.js einmal in der Startdatei (458.666 Byte)“.
+- **Ursache:** nicht gefunden, die Suche habe ich nach kurzer Zeit beendet.
+  - **Bekannt:** Nur pdf.js ist doppelt, der übrige Startcode nicht. Die Quellkarte nennt `pdf.mjs` unter einem einzigen Pfad.
+  - **Nachgestellt:** Von zwölf Builds aus der Git-Bash heute waren die ersten beiden doppelt (902.253 Byte), die zehn folgenden normal, auch nach `touch` einer Datei.
+  - **Ausgeschlossen:** Am Groß- oder Kleinbuchstaben des Laufwerks liegt es nicht; Builds mit `C:\` und `c:\` waren gleich groß.
+  - **Folgerung:** Der Fehler tritt offenbar nur zeitweise auf. Die neue Prüfung fängt ihn ab, weil `npm run build` und `npm test` sie nach jedem Build ausführen.
