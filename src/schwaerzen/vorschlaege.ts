@@ -28,9 +28,9 @@ interface Seitendaten { nr: number; ab: number; text: Seitentext; stile: Record<
  */
 export async function vorschlaegeErmitteln(doc: PDFDocumentProxy, modell: Modell, melden: (text: string) => void, gilt: () => boolean, art: Art = "medizin"): Promise<void> {
   melden("Wortlisten werden geladen");
-  let erkennung: typeof import("personendaten-erkennung");
+  let erkennung: typeof import("./erkennung");
   try {
-    erkennung = await import("personendaten-erkennung");
+    erkennung = await import("./erkennung");
     await erkennung.ladeWoerterbuecher();
   } catch (e) {
     console.error(e);

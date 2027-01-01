@@ -21,9 +21,9 @@
     "vite": "^8.3.8"
   },
   "dependencies": {
-    "pdf-textaufbereitung": "github:TDusberger/pdf-textaufbereitung#v1.1.0",
+    "pdf-textaufbereitung": "github:TDusberger/pdf-textaufbereitung#v1.1.1",
     "pdfjs-dist": "6.5.438",
-    "personendaten-erkennung": "github:TDusberger/personendaten-erkennung#v1.6.1"
+    "personendaten-erkennung": "github:TDusberger/personendaten-erkennung#v1.6.2"
   },
   "engines": {
     "node": "24.x"

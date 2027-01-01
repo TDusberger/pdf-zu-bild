@@ -4,14 +4,35 @@ Rückmeldungen von pdf-zu-bild zur Textaufbereitung stehen ab der Umstellung auf
 hier, nicht mehr in BERICHT.md. pdf-zu-bild baut nichts nach, was das Paket anders macht. Alle Namen und Nummern in den
 Beispielen sind erfunden.
 
+**Seit 01.01.2027 (personendaten-erkennung 1.6.2, pdf-textaufbereitung 1.1.1) sind Erkennung und Textaufbereitung in
+pdf-zu-bild eingefroren.** pdf-zu-bild baut nichts nach und überbrückt nichts. Neue Auffälligkeiten stehen hier ohne
+Erwartung auf Umsetzung; gesichtet werden sie erst nach einem Pilot mit echten Dokumenten. Gehen nachweislich
+Personendaten unbemerkt durch (weder vorgeschlagen noch gelb noch in einer zweifelhaften Tabelle), steht das ganz oben
+im jeweiligen Nachtrag in BERICHT.md unter „Unbemerkt durchgegangen“.
+
 ## Übersicht
 
 | Nr. | Thema | Stand |
 |---|---|---|
 | 1 | Mehrzeilige Tabellenzellen: zweiter Teil eines Namens nur noch „unsicher“ | **erledigt mit v1.1.0** (`zellenZusammenfassen: true`), mit einer Einschränkung |
-| 2 | Zweifelhafte Tabellen fehlen oder sind zu kurz mit `spaltenOhneKopf: true` | offen (v1.1.0), in pdf-zu-bild überbrückt |
+| 2 | Zweifelhafte Tabellen fehlen oder sind zu kurz mit `spaltenOhneKopf: true` | **erledigt mit v1.1.1**, Überbrückung in pdf-zu-bild zurückgebaut |
 
 ## Nr. 2: Zweifelhafte Tabellen fehlen oder sind zu kurz mit `spaltenOhneKopf: true` (v1.1.0)
+
+**Erledigt mit v1.1.1 (geprüft am 01.01.2027).** Mit `spaltenOhneKopf: true, zellenZusammenfassen: true`, wie
+pdf-zu-bild liest, liefert das Paket jetzt dieselben Blöcke wie mit der strengen Regel:
+
+| PDF | v1.1.0 mit `spaltenOhneKopf` | v1.1.1 mit `spaltenOhneKopf` |
+|---|---|---|
+| `wieLeerzeichen.pdf` | kein Block | Block 0–202, ganze Tabelle (`art: 'kopf'`) |
+| `telefonRechts.pdf` | kein Block bzw. 0–181 | Block 0–202, ganze Tabelle (`art: 'kopf'`) |
+
+Der zweite Aufruf in `src/schwaerzen/text.ts` ist entfernt. Auf allen 53 Vergleichs-PDFs sind Seitentext, Vorschläge,
+Rechtecke und Blöcke danach gleich wie vorher mit Überbrückung. Ein Test prüft beide PDFs in Node (Block gleich dem
+der strengen Regel) und im Browser (Speichern gesperrt, „Ganzen Block schwärzen“ deckt „Ottokar Wiesengrund“ bzw.
+die letzte Zeile „Konrad Ulmenhof“ ganz ab).
+
+### Ursprüngliche Rückmeldung
 
 **Lage:** `zweifelhaft(zeilen, alle)` in `zeilen.ts` sucht den Kopf und die Zahlenzeilen darunter nur außerhalb **aller**
 erkannten Tabellen, auch der Tabellen ohne Kopf. Mit `spaltenOhneKopf: true` (so ruft pdf-zu-bild `textebeneBauen` auf)

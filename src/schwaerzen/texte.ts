@@ -86,7 +86,7 @@ export const SUCHE_LAEUFT = "Personendaten werden gesucht … Kopieren und Speic
 export const ERKLAERUNG =
   "Vorschläge gelten erst auf den Seiten, die Sie hier geöffnet haben. Die Suche läuft nur auf diesem Gerät und ohne Gewähr: Vorschläge sind unvollständig, bitte jede Seite prüfen. Text in Bildern, " +
   "Stempel und Handschrift werden nicht erkannt. Der Name der PDF-Datei steht auch im Namen der gespeicherten Bilder. " +
-  "Beim ersten Mal werden Wortlisten geladen (rund 1 MB).";
+  "Beim ersten Mal werden Wortlisten geladen (rund 0,8 MB).";
 export const LADEFEHLER =
   "Die Wortlisten konnten nicht geladen werden. Für den ersten Gebrauch ist eine Internetverbindung nötig. Bitte die Verbindung prüfen " +
   "und „Erneut suchen“ wählen. Schwärzen von Hand geht weiterhin.";

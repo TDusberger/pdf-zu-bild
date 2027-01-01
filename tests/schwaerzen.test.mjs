@@ -3,6 +3,7 @@
 // Die Abschnitte sind unabhängig (eigene Browser-Kontexte) und laufen nebeneinander.
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { getDocument, OPS as PDFJS_OPS } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { browserStarten, gruppe, PROJEKT, TMP } from "./hilfen.mjs";
 import { dunkel, durchgesickert, gleich, nurSchwarz, pngLesen, schwarz, zugeschnitten } from "./png.mjs";
@@ -201,8 +202,8 @@ export async function ausfuehren() {
     g.pruefe("Kachelknöpfe: Mehrzahl, Einzahl und ohne Schwärzung", (await knoepfe(p)).join("|") === `${alle[0]} Schwärzungen – bearbeiten|1 Schwärzung – bearbeiten|Schwärzen`, (await knoepfe(p)).join(" | "));
     await oeffnen(p, 1);
     const erklaerung = p.locator(".sw-leiste > .sw-warnung"), erklaerungstext = await erklaerung.textContent();
-    g.pruefe("Erklärtext im Editor sichtbar: nur auf diesem Gerät, ohne Gewähr, 1 MB Wortlisten",
-      await erklaerung.isVisible() && ["nur auf diesem Gerät", "ohne Gewähr", "unvollständig", "rund 1 MB"].every((t) => erklaerungstext.includes(t)));
+    g.pruefe("Erklärtext im Editor sichtbar: nur auf diesem Gerät, ohne Gewähr, 0,8 MB Wortlisten",
+      await erklaerung.isVisible() && ["nur auf diesem Gerät", "ohne Gewähr", "unvollständig", "rund 0,8 MB"].every((t) => erklaerungstext.includes(t)));
     await p.click('[aria-label="Nächste Seite"]');
     await p.click('[aria-label="Nächste Seite"]');
     await p.waitForFunction(() => document.querySelector(".sw-titel").textContent === "Seite 3 schwärzen");
@@ -563,8 +564,12 @@ export async function ausfuehren() {
       const verweis = p.locator("#lizenzen a[href='/lizenztexte/SCOWL-Copyright.txt']");
       await verweis.waitFor();
       const text = await p.textContent("#lizenzen");
-      const { QUELLEN } = await import("personendaten-erkennung/quellen");
-      g.pruefe(`Lizenzen: alle ${QUELLEN.length} Quellen der Wortlisten mit Stand und Lizenz angezeigt`, QUELLEN.every((q) => [q.was, q.quelle, q.stand, q.lizenz].every((t) => text.includes(t))));
+      const { AUSGELIEFERTE_QUELLEN, WEGGELASSENE_QUELLEN } = await import(pathToFileURL(join(PROJEKT, "src", "quellen.ts")).href);
+      g.pruefe(`Lizenzen: alle ${AUSGELIEFERTE_QUELLEN.length} Quellen der ausgelieferten Wortlisten mit Stand und Lizenz angezeigt`,
+        AUSGELIEFERTE_QUELLEN.length >= 14 && AUSGELIEFERTE_QUELLEN.every((q) => [q.was, q.quelle, q.stand, q.lizenz].every((t) => text.includes(t))));
+      g.pruefe(`Lizenzen: die ${WEGGELASSENE_QUELLEN.length} Fachwortlisten, die nur ladeFachlexikon() lädt, fehlen in Anzeige und Build`,
+        WEGGELASSENE_QUELLEN.length === 2 && WEGGELASSENE_QUELLEN.every((q) => !text.includes(q.was)) && !erkennung.some((d) => /fachwoerter-wiki/.test(d)),
+        WEGGELASSENE_QUELLEN.map((q) => q.was).join(" / "));
       const [fenster] = await Promise.all([ctx.waitForEvent("page"), verweis.click()]);
       await fenster.waitForLoadState();
       g.pruefe("Lizenztext öffnet sich als Text (nicht die Startseite aus dem Service Worker)", /Kevin Atkinson/.test(await fenster.textContent("body")) && !(await fenster.$("#ablage")));
@@ -577,7 +582,7 @@ export async function ausfuehren() {
   async function fehlerfall() {
     const { ctx, p, zu } = await kontext();
     // Nur die Wortlisten sperren, nicht die Erkennung selbst: So zeigt der Neuversuch, dass ladeWoerterbuecher() nach einem Fehler neu lädt
-    const sperre = (r) => (/\/erkennung\/dist-/.test(r.request().url()) ? r.continue() : r.abort());
+    const sperre = (r) => (/\/erkennung\/erkennung-/.test(r.request().url()) ? r.continue() : r.abort());
     await ctx.route("**/erkennung/**", sperre);
     await laden(p, pdf.voll, 3);
     await oeffnen(p, 1);
@@ -991,22 +996,31 @@ export async function ausfuehren() {
     await Promise.all([a.zu(), b.zu()]);
   }
 
-  // ---------- Tabellen, die nicht sicher gelesen werden konnten (zweifelhafteTabellen, pdf-textaufbereitung 1.1.0) ----------
+  // ---------- Tabellen, die nicht sicher gelesen werden konnten (zweifelhafteTabellen, pdf-textaufbereitung 1.1.0, vollständig ab 1.1.1) ----------
   // tests/dateien/wieLeerzeichen.pdf stammt aus den Tests des Anonymitäts-Checks (auch in pdf-textaufbereitung,
   // test/pdf/check/): Kopf „Station Zimmer Fallnummer Telefon“ nur ein Leerzeichen auseinander, alle Angaben erfunden.
   async function zweifel() {
     const datei = join(PROJEKT, "tests/dateien/wieLeerzeichen.pdf");
-    // In Node: Block über die ganze Tabelle, auch mit spaltenOhneKopf; der Text bleibt, wie das Paket ihn liefert
+    // In Node: Block über die ganze Tabelle direkt aus dem Paket (seit 1.1.1 auch mit spaltenOhneKopf vollständig, ohne
+    // zweiten Aufruf in pdf-zu-bild): derselbe Block wie mit der strengen Regel, der Text bleibt, wie das Paket ihn liefert.
+    // telefonRechts.pdf (ebenfalls aus dem Anonymitäts-Check): Mit 1.1.0 endete der Block dort vor der letzten Zeile.
     const { seitentextBauen } = await import("../src/schwaerzen/text.ts");
     const { textebeneBauen } = await import("pdf-textaufbereitung");
-    const doc = await getDocument({ data: new Uint8Array(readFileSync(datei)), verbosity: 0 }).promise;
-    const seite = await doc.getPage(1), inhalt = await seite.getTextContent(), glyphen = await glyphenVon(seite);
-    const elemente = inhalt.items.filter((x) => "str" in x);
-    const st = seitentextBauen(elemente, glyphen), paket = textebeneBauen(elemente, glyphen, { spaltenOhneKopf: true, zellenZusammenfassen: true });
-    const z = st.zweifelhafteTabellen;
-    g.pruefe("wieLeerzeichen.pdf: ein zweifelhafter Block vom Kopf bis zur letzten Zeile, mit „Ottokar Wiesengrund“; Text unverändert wie im Paket",
-      z.length === 1 && z[0].start === 0 && z[0].ende === st.text.length && st.text.slice(z[0].start, z[0].ende).includes("Ottokar Wiesengrund") && st.text === paket.text,
-      JSON.stringify(z) + " " + JSON.stringify(paket.zweifelhafteTabellen));
+    const seitenlesen = async (f) => {
+      const d = await getDocument({ data: new Uint8Array(readFileSync(f)), verbosity: 0 }).promise;
+      const s = await d.getPage(1), els = (await s.getTextContent()).items.filter((x) => "str" in x);
+      return { seite: s, elemente: els, glyphen: await glyphenVon(s) };
+    };
+    const { seite, elemente, glyphen } = await seitenlesen(datei);
+    for (const [name, f, wer] of [["wieLeerzeichen.pdf", datei, "Ottokar Wiesengrund"], ["telefonRechts.pdf", join(PROJEKT, "tests/dateien/telefonRechts.pdf"), "Konrad Ulmenhof"]]) {
+      const l = f === datei ? { elemente, glyphen } : await seitenlesen(f);
+      const st = seitentextBauen(l.elemente, l.glyphen), streng = textebeneBauen(l.elemente, l.glyphen, { zellenZusammenfassen: true });
+      const z = st.zweifelhafteTabellen, zs = streng.zweifelhafteTabellen;
+      g.pruefe(`${name}: ein zweifelhafter Block vom Kopf bis zur letzten Zeile (mit „${wer}“), direkt aus dem Paket und gleich dem der strengen Regel; Text wie im Paket`,
+        z.length === 1 && z[0].start === 0 && z[0].ende === st.text.length && z[0].art === "kopf" && st.text.slice(z[0].start, z[0].ende).includes(wer)
+        && zs.length === 1 && zs[0].start === z[0].start && zs[0].ende === z[0].ende && streng.text === st.text,
+        JSON.stringify(z) + " " + JSON.stringify(zs));
+    }
     const mitBlock = [];
     for (const [name, datei] of Object.entries(pdf)) {
       const d = await getDocument({ data: new Uint8Array(readFileSync(datei)), verbosity: 0 }).promise;
@@ -1101,6 +1115,33 @@ export async function ausfuehren() {
       !nurSchwarz(gelassen, kasten) && !((await p.textContent(".sw-kachelhinweis").catch(() => "")) ?? "").includes("Tabelle"));
     await p.screenshot({ path: join(TMP, "sw-zweifel.png") });
     await zu();
+
+    // telefonRechts.pdf im Browser: Sperre greift, „Ganzen Block schwärzen“ deckt auch die letzte Zeile („Konrad Ulmenhof“)
+    {
+      const tr = join(PROJEKT, "tests/dateien/telefonRechts.pdf"), l = await seitenlesen(tr);
+      const [tw, th] = [l.seite.view[2], l.seite.view[3]], konrad = l.elemente.find((e) => e.str.includes("Konrad"));
+      const [, , , kg, kx, ky] = konrad.transform;
+      const kk = { x1: kx / tw, x2: (kx + konrad.width) / tw, y1: 1 - (ky + 0.7 * kg) / th, y2: 1 - (ky - 0.15 * kg) / th };
+      const { p, zu } = await kontext();
+      await laden(p, tr, 1);
+      await einstellen(p, 100, false);
+      const vorher = await speichern(p, 1);
+      await vorschlagen(p, true);
+      await p.click(".sw-fertig");
+      let geladen = 0;
+      p.on("download", () => geladen++);
+      await frei(p);
+      await p.locator(".kachel").first().getByText("Als PNG speichern").click();
+      await p.waitForSelector(".sw-dialog[open] .sw-tabelle.gewaehlt");
+      const info = await p.textContent(".sw-info");
+      await p.waitForTimeout(300);
+      g.pruefe("telefonRechts.pdf: Speichern gesperrt, Editor zeigt den Block", info.startsWith("Noch nicht möglich: Eine Tabelle auf Seite 1 ist nicht geprüft.") && geladen === 0, `${info.slice(0, 90)} · ${geladen}`);
+      await p.locator(".sw-tabelle").getByRole("button", { name: "Ganzen Block schwärzen" }).click();
+      await p.click(".sw-fertig");
+      const bild = await speichern(p, 1);
+      g.pruefe("telefonRechts.pdf: nach „Ganzen Block schwärzen“ ist die letzte Zeile („Konrad Ulmenhof“) im PNG ganz schwarz", nurSchwarz(bild, kk) && !nurSchwarz(vorher, kk));
+      await zu();
+    }
   }
 
   // ---------- Neue Stufe passwort-kontext:unbestaetigt (personendaten-erkennung 1.6.1) ----------
@@ -1181,9 +1222,9 @@ export async function ausfuehren() {
       typName("ADRESSE") === "Straße, Postfach" && typName("AUFTRAGSNUMMER") === "Auftrags- oder Labornummer" && typName("PATIENT") === "Person (Patient, Betroffene)"
       && ["ANGEHOERIGER", "ARZT", "PFLEGE", "PERSONAL", "PERSON"].every((t) => typName(t).startsWith("Person (")));
     const paket = JSON.parse(readFileSync(join(PROJEKT, "node_modules/personendaten-erkennung/package.json"), "utf8")).version;
-    g.pruefe("personendaten-erkennung installiert in Version 1.6.1", paket === "1.6.1", paket);
+    g.pruefe("personendaten-erkennung installiert in Version 1.6.2", paket === "1.6.2", paket);
     const aufbereitung = JSON.parse(readFileSync(join(PROJEKT, "node_modules/pdf-textaufbereitung/package.json"), "utf8")).version;
-    g.pruefe("pdf-textaufbereitung installiert in Version 1.1.0", aufbereitung === "1.1.0", aufbereitung);
+    g.pruefe("pdf-textaufbereitung installiert in Version 1.1.1", aufbereitung === "1.1.1", aufbereitung);
     const quelle = readFileSync(join(PROJEKT, "src/schwaerzen/vorschlaege.ts"), "utf8");
     const ops = [...quelle.match(/OPS = \{([^}]*)\}/)[1].matchAll(/(\w+): (\d+)/g)];
     g.pruefe("OPS-Nummern (Glyphenbreiten und Unterschneidung) stimmen mit der installierten pdf.js-Version überein", ops.length === 11 && ops.every(([, k, v]) => PDFJS_OPS[k] === Number(v)));

@@ -16,7 +16,8 @@
 //  7) gemeinsame Kopfleiste: Kopie src/gemeinsam/kopf unverändert (Prüfsumme), Kopfleiste eingesetzt
 //  8) Schwärzen: Erkennung und Wortlisten nur nachgeladen (nicht in Startdateien und Precache), Quellen der
 //     Wortlisten vollständig in der Anzeige „Lizenzen“, Lizenztexte aus dem Paket unverändert mitgeliefert;
-//     ebenso der Lizenzhinweis und Lizenztext von pdf-textaufbereitung
+//     ebenso der Lizenzhinweis und Lizenztext von pdf-textaufbereitung; die Fachwortlisten, die nur ladeFachlexikon()
+//     lädt, sind nicht im Build (src/quellen.ts; dass sie nicht angezeigt werden, prüft tests/schwaerzen.test.mjs)
 //  9) Startdatei: pdf.js genau einmal in den Start-JavaScript-Dateien (zweimal kam bei einzelnen Builds
 //     aus der Git-Bash vor, Ursache offen), Start-JavaScript höchstens START_JS_GRENZE Byte
 // Aufruf: node scripts/check-build-web.mjs [Ordner]  (Vorgabe dist-web; ein anderer Ordner nur zum Testen der Prüfung)
@@ -25,7 +26,7 @@ import { join, relative } from "node:path";
 import { anzahlExporte } from "../src/workerMuster.ts";
 import { APPS } from "../src/gemeinsam/kopf/apps.ts";
 import { pruefsummePruefen } from "../src/gemeinsam/kopf/pruefsumme.mjs";
-import { QUELLEN } from "personendaten-erkennung/quellen";
+import { AUSGELIEFERTE_QUELLEN as QUELLEN, NICHT_AUSGELIEFERT } from "../src/quellen.ts";
 import { interneBegriffeZaehlen, quelltexteDurchsuchen } from "./interne-begriffe.mjs";
 
 const OUT = process.argv[2] ?? "dist-web";
@@ -170,6 +171,11 @@ const lizenztexte = [...readdirSync(`${paket}/lizenztexte`).map((d) => [d, `${pa
 for (const [name, quelle] of lizenztexte) {
   if (!dateien.includes(`lizenztexte/${name}`)) fehler(`Lizenztext fehlt: lizenztexte/${name}`);
   else if (!readFileSync(join(OUT, "lizenztexte", name)).equals(readFileSync(quelle))) fehler(`lizenztexte/${name}: weicht vom Original im Paket ab`);
+}
+// Listen, die nur ladeFachlexikon() lädt, dürfen nicht im Build sein – sonst fehlten ihre Lizenzen in der Anzeige
+for (const liste of NICHT_AUSGELIEFERT) {
+  const name = liste.replace(/\.ts$/, "");
+  for (const d of erkennung.filter((d) => d.split("/").pop().startsWith(`${name}-`))) fehler(`${d}: ${name} wird mit ausgeliefert, pdf-zu-bild lädt sie nicht (src/quellen.ts, src/schwaerzen/erkennung.ts)`);
 }
 for (const q of QUELLEN) if (q.lizenztext && !dateien.includes(`lizenztexte/${q.lizenztext}`)) fehler(`„${q.was}“ verweist auf fehlenden Lizenztext ${q.lizenztext}`);
 

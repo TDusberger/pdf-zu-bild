@@ -27,8 +27,9 @@ export default defineConfig({
     rolldownOptions: {
       output: {
         // Erkennung und Wortlisten in einen eigenen Ordner: Der Service Worker lädt sie nicht vorab (NACHLADEN)
+        // (src/schwaerzen/erkennung.ts gibt nur den benutzten Teil der Erkennung weiter und gehört mit in den Ordner)
         chunkFileNames: (c) =>
-          c.facadeModuleId?.includes("/personendaten-erkennung/") ? "assets/erkennung/[name]-[hash].js" : "assets/[name]-[hash].js",
+          /\/personendaten-erkennung\/|\/src\/schwaerzen\/erkennung\.ts$/.test(c.facadeModuleId ?? "") ? "assets/erkennung/[name]-[hash].js" : "assets/[name]-[hash].js",
         // Worker (.mjs) als .js ausliefern – dafür kennt jeder Webserver den MIME-Typ
         assetFileNames: (info) =>
           info.names[0]?.endsWith(".mjs") ? "assets/[name]-[hash].js" : "assets/[name]-[hash][extname]",

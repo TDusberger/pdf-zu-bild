@@ -329,3 +329,48 @@ Umbrochene Namen in Tabellenzellen sind wieder je ein sicherer Vorschlag. Auf al
   - **Nachgestellt:** Von zwölf Builds aus der Git-Bash heute waren die ersten beiden doppelt (902.253 Byte), die zehn folgenden normal, auch nach `touch` einer Datei.
   - **Ausgeschlossen:** Am Groß- oder Kleinbuchstaben des Laufwerks liegt es nicht; Builds mit `C:\` und `c:\` waren gleich groß.
   - **Folgerung:** Der Fehler tritt offenbar nur zeitweise auf. Die neue Prüfung fängt ihn ab, weil `npm run build` und `npm test` sie nach jedem Build ausführen.
+
+## Nachtrag: personendaten-erkennung v1.6.2 und pdf-textaufbereitung v1.1.1, danach eingefroren (01.01.2027)
+
+**Ergebnis:** Auf allen 53 Vergleichs-PDFs sind Seitentext, Vorschläge, Rechtecke und zweifelhafte Blöcke nach der Umstellung genau gleich wie vorher, in beiden Arten des Dokuments. Die Überbrückung für zweifelhafte Tabellen ist ohne Verlust zurückgebaut, weil das Paket die vollständigen Blöcke jetzt selbst liefert. Die beiden Fachwortlisten, die nur `ladeFachlexikon()` lädt, sind nicht mehr im Build; der erste Download der Wortlisten sinkt von rund 1,06 MB auf rund 0,85 MB (gepackt).
+
+**Unbemerkt durchgegangen:** nichts. In `wieLeerzeichen.pdf` und `telefonRechts.pdf` werden „Ottokar Wiesengrund“ und die Fallnummern nicht vorgeschlagen, sie liegen aber im markierten Block, der das Speichern sperrt. Die bekannte Stelle am „r“ von „Ludwig Brandstätter“ (0,13 pt nicht bedeckt, siehe frühere Nachträge) ist ein Vorschlag und unverändert.
+
+**Ab jetzt gilt:** Erkennung und Textaufbereitung sind in pdf-zu-bild eingefroren, ohne eigene Nachbauten oder Überbrückungen. Auffälligkeiten stehen nur noch in [TEXTAUFBEREITUNG-RUECKMELDUNG.md](TEXTAUFBEREITUNG-RUECKMELDUNG.md), ohne Erwartung auf Umsetzung. Die Datei sagt das jetzt auch oben.
+
+- **Umstellung:** `npm install github:TDusberger/personendaten-erkennung#v1.6.2 github:TDusberger/pdf-textaufbereitung#v1.1.1` hat [package.json](package.json) und die Sperrdatei direkt gesetzt (Commits b6a74e5 und 7fe2534). Die Versionstests prüfen 1.6.2 und 1.1.1, die [README.md](README.md) nennt beide.
+- **Vergleich:** Vorher mit 1.6.1/1.1.0 samt Überbrückung, nachher mit 1.6.2/1.1.1 ohne Überbrückung. Verglichen wurden 53 PDFs: die 51 aus den letzten Umbauten (Test-PDFs, LibreOffice-PDFs aus Word und Excel samt Gegenproben) sowie `wieLeerzeichen.pdf` und `telefonRechts.pdf`.
+
+  | | vorher | nachher |
+  |---|--:|--:|
+  | Seiten mit anderem Text | – | 0 von 112 |
+  | Funde (beide Arten) | 2.520 | 2.520, davon 0 weg, 0 neu, 0 mit anderem Typ, anderer Sicherheit oder anderen Rechtecken |
+  | zweifelhafte Blöcke | 2 (je 0–202) | 2 (je 0–202), gleich |
+
+  Es gibt also keine Abweichung, die eine Ursache bräuchte. Die neuen Fälle des Pakets (Name neben senkrecht mittigen Zellen, Tabelle ohne Kopf am Seitenanfang) kommen in diesen PDFs nicht vor.
+- **Glyphenprüfung:** Die Lage jeder Glyphe, wie pdf.js sie zeichnet, gegen die Rechtecke: vorher und nachher Zeile für Zeile dieselbe Ausgabe. Keine vorher bedeckte Glyphe wird frei. Nur teilweise bedeckt bleibt die bekannte Stelle (zweimal, in `schwaerzen-sehr-eng.pdf` und der Fassung „nur“). Die 62 Überstände in Nachbarglyphen sind dieselben.
+- **Rückbau der Überbrückung:** In [text.ts](src/schwaerzen/text.ts) ist der zweite Aufruf mit der strengen Regel entfernt, samt der Zuordnung über Schrift und Grundlinie. `seitentextBauen` ruft jetzt nur noch `textebeneBauen(…, { spaltenOhneKopf: true, zellenZusammenfassen: true })` auf.
+  - **Direkt aus dem Paket:** Beide PDFs bekommen den Block 0–202 (`art: 'kopf'`), gleich dem Block der strengen Regel. Mit 1.1.0 fehlte er ohne Überbrückung bei `wieLeerzeichen.pdf` ganz und endete bei `telefonRechts.pdf` vor der letzten Zeile.
+  - **Test:** Node prüft das für beide PDFs (`telefonRechts.pdf` liegt jetzt neben `wieLeerzeichen.pdf` in `tests/dateien/`, beide aus den Test-PDFs des Pakets). Im Browser ist bei `telefonRechts.pdf` das Speichern gesperrt, und nach „Ganzen Block schwärzen“ ist die letzte Zeile „Konrad Ulmenhof“ im PNG ganz schwarz. Der bisherige Test mit `wieLeerzeichen.pdf` läuft unverändert weiter.
+  - Nr. 2 steht in der Rückmeldedatei als erledigt.
+- **Tabelle ohne Kopf am Seitenanfang** (neu im Paket, `art: 'fortsetzung'`): Sie erscheint im Editor wie jede zweifelhafte Tabelle, mit derselben Warnung, denselben zwei Entscheidungen und derselben Sperre. Eine eigene Beschriftung habe ich nicht eingebaut. Die [README.md](README.md) nennt den Fall.
+- **Fachwortlisten:**
+  - **Ursache:** `ladeFachlexikon()` habe ich nicht eingebaut. Trotzdem blieben die beiden Listen zunächst im Build, weil [vorschlaege.ts](src/schwaerzen/vorschlaege.ts) das ganze Paket nachlud und der Bundler dann alle Exporte behält, auch `ladeFachlexikon()` mit seinen Listen.
+  - **Lösung:** Das neue Modul [erkennung.ts](src/schwaerzen/erkennung.ts) gibt nur `ladeWoerterbuecher` und `erkenneStufe1` weiter, und `vorschlaege.ts` lädt dieses nach. In [vite.config.ts](vite.config.ts) landet sein Stück im Ordner der Erkennung, sodass es weiter erst beim ersten Gebrauch geladen wird.
+  - **sw.js** führt die Listen von selbst nicht mehr.
+  - **Lizenzanzeige:** Sie zeigt die zwei Quellen („Medizinisch-biologische Fachwörter: …“ aus Wikidata und „… mit Beugungsformen“ aus Wiktionary) nicht mehr, über die Auswahl in [quellen.ts](src/quellen.ts). Die Kürzel-Liste der Marker bleibt, weil die Erkennung sie fest einbindet.
+  - **Build-Prüfung** in [check-build-web.mjs](scripts/check-build-web.mjs): Sie verlangt nur noch die ausgelieferten Quellen und schlägt fehl, wenn eine der beiden Listen wieder im Build auftaucht; an einer Testkopie geprüft. Dass die beiden Quellen nicht angezeigt werden, prüft der Browsertest. Der Dateitext allein taugt dafür nicht, weil die Quellenliste des Pakets vollständig als Daten in der Lizenzdatei steckt.
+
+  | | vorher | nachher |
+  |---|--:|--:|
+  | Erkennung und Wortlisten, ungepackt | 2.589.958 Byte | 2.095.205 Byte |
+  | dasselbe, gepackt (gzip -9, je Datei) | rund 1.057.000 Byte | 845.430 Byte |
+  | davon Fachwortlisten Wikidata und Wiktionary | 431.601 + 60.986 Byte | – |
+  | Start-JavaScript | 458.666 Byte | 458.666 Byte |
+  | `index.html`, Start-CSS | 35.953, 20.933 Byte | unverändert |
+  | `sw.js` | 4.264 Byte | 4.163 Byte |
+  | Lizenzanzeige (nachgeladen) | 11.082 Byte | 11.241 Byte |
+  | Vorschläge (nachgeladen) | 21.522 Byte | 21.626 Byte |
+
+  Im Editor und in der README steht jetzt „rund 0,8 MB“ statt „rund 1 MB“.
+- **Prüfungen:** `npm test` mit 329 bestanden, 0 fehlgeschlagen (web 89, feinheiten 61, schwaerzen 163, wechsel 16). `npm run check` ist grün, auch die neue Prüfung „pdf.js einmal in der Startdatei (458.666 Byte)“. Die Sperrliste für interne Begriffe ergibt keine Treffer, CSP und `vercel.json` sind unverändert.

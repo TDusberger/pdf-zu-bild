@@ -2,7 +2,7 @@
 // Linkfarbe auf dem Blau kommt aus kopf.css).
 // Wird erst beim Aufklappen geladen, damit index.html nicht wächst. Die Lizenztexte liegen unter /lizenztexte/
 // (vite.config.ts kopiert sie aus dem Paket).
-import { QUELLEN } from "personendaten-erkennung/quellen";
+import { AUSGELIEFERTE_QUELLEN } from "./quellen";
 
 const verweis = (adresse: string, text: string) => {
   const a = document.createElement("a");
@@ -25,7 +25,7 @@ document.querySelector("#lizenzen .lizenzliste")!.append(
     verweis("/lizenztexte/pdf-textaufbereitung-LICENSE.txt", "MIT-Lizenz"), "."),
   eintrag("personendaten-erkennung", "Erkennung von Personendaten beim Schwärzen, © Thorsten Dusberger, ",
     verweis("/lizenztexte/personendaten-erkennung-LICENSE.txt", "MIT-Lizenz"), ". Die Wortlisten darin haben eigene Lizenzen:"),
-  ...QUELLEN.map((q) => eintrag(q.was,
+  ...AUSGELIEFERTE_QUELLEN.map((q) => eintrag(q.was,
     `${q.quelle}. Stand: ${q.stand}. Lizenz: `, q.url ? verweis(q.url, q.lizenz) : q.lizenz,
     ...(q.lizenztext ? [" – ", verweis(`/lizenztexte/${q.lizenztext}`, "Lizenztext")] : []),
     q.bearbeitet ? `. Bearbeitet: ${q.bearbeitet}.` : ".")),
