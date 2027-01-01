@@ -2,9 +2,9 @@
 import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
 import { seiteRendern } from "../pdf";
 import { el, knopf } from "./dom";
-import type { Eintrag, Fund, Modell } from "./modell";
+import type { Eintrag, Modell, Zweifel } from "./modell";
 import type { Rechteck } from "./text";
-import { ART_HINWEIS, ART_TITEL, ARTEN, ERKLAERUNG, MIT_FORMULAR, OHNE_TEXT, SICHERHEIT, typName, type Art } from "./texte";
+import { ART_HINWEIS, ART_TITEL, ARTEN, ERKLAERUNG, MIT_FORMULAR, OHNE_TEXT, SICHERHEIT, typName, zweifelTexte, type Art } from "./texte";
 import { uebersichtZeichnen } from "./uebersicht";
 
 /** Rechteck in Seitenansicht bei Maßstab 1 (Ursprung oben links, Seitendrehung berücksichtigt). */
@@ -38,6 +38,10 @@ export class Editor {
   private info = el("p", "sw-info");
   private liste = el("div", "sw-liste");
   private hinweis = el("div", "sw-hinweise");
+  /** Zweifelhafte Tabellen der Seite, ganz oben in der Leiste */
+  private tabellen = el("div", "sw-tabellen");
+  /** Zuletzt mit „Unsichere prüfen“ oder von außen angesprungener Block */
+  private blockWahl: number | null = null;
   private zurueck = knopf("‹", () => void this.zeigen(this.nr - 1));
   private weiter = knopf("›", () => void this.zeigen(this.nr + 1));
   private kleiner = knopf("−", () => this.zoomen(-1));
@@ -81,7 +85,7 @@ export class Editor {
       this.zeichnen, einfuegen, knopf("Fertig", () => this.dialog.close(), "primaer sw-fertig"));
     this.buehne.append(this.blatt);
     this.info.setAttribute("aria-live", "polite");
-    this.pruefen.title = "Springt der Reihe nach zu den unsicheren Vorschlägen im ganzen Dokument. Eine Seite, zu der gesprungen wird, gilt als geöffnet.";
+    this.pruefen.title = "Springt der Reihe nach zu den unsicheren Vorschlägen und den ungeprüften Tabellen im ganzen Dokument. Eine Seite, zu der gesprungen wird, gilt als geöffnet.";
     this.artFeld.append(el("legend", "", ART_TITEL));
     for (const [wert, name] of ARTEN) {
       const label = el("label", "sw-artwahl"), r = el("input");
@@ -95,7 +99,7 @@ export class Editor {
     this.artFeld.append(el("small", "", ART_HINWEIS));
     const leiste = this.leiste;
     this.dokument.append(el("summary", "", "Alle geöffneten Seiten, nach Art der Angabe"), this.uebersicht);
-    leiste.append(this.info, this.pruefen, this.hinweis, el("p", "sw-warnung", ERKLAERUNG), this.artFeld, this.dokument, this.alleWeg, this.liste);
+    leiste.append(this.tabellen, this.info, this.pruefen, this.hinweis, el("p", "sw-warnung", ERKLAERUNG), this.artFeld, this.dokument, this.alleWeg, this.liste);
     const mitte = el("div", "sw-mitte");
     mitte.append(this.buehne, leiste);
     this.dialog.append(kopf, mitte);
@@ -162,6 +166,7 @@ export class Editor {
     this.v = seite.getViewport({ scale: 1 });
     this.wahl = null;
     this.zug = null;
+    this.blockWahl = null;
     this.titel.textContent = `Seite ${nr} schwärzen`;
     this.zurueck.disabled = nr === 1;
     this.weiter.disabled = nr === this.doc.numPages;
@@ -219,10 +224,10 @@ export class Editor {
     this.zeigeInfo();
     this.zeichneStand();
     this.dokument.hidden = !this.modell.vorschlaege().length;
-    const unsichere = this.modell.unsichere().length;
-    this.pruefen.hidden = !unsichere;
-    this.pruefen.textContent = `Unsichere prüfen (${unsichere})`;
-    this.pruefen.setAttribute("aria-label", `Unsichere Vorschläge der Reihe nach prüfen, ${unsichere} im Dokument`);
+    const zupruefen = this.modell.pruefliste().length, t = zweifelTexte();
+    this.pruefen.hidden = !zupruefen;
+    this.pruefen.textContent = t.pruefen(zupruefen);
+    this.pruefen.setAttribute("aria-label", t.pruefenName(zupruefen));
     for (const r of this.artFeld.querySelectorAll("input")) r.checked = r.value === this.art.lesen();
     uebersichtZeichnen(this.uebersicht, this.modell);
   }
@@ -230,7 +235,17 @@ export class Editor {
   private zeichneRechtecke(): void {
     if (!this.v) return;
     const fokus = document.activeElement instanceof HTMLElement && this.blatt.contains(document.activeElement) ? this.kennung(document.activeElement) : null;
-    this.blatt.querySelectorAll(".sw-rechteck, .sw-griff").forEach((e) => e.remove());
+    this.blatt.querySelectorAll(".sw-rechteck, .sw-griff, .sw-zweifel").forEach((e) => e.remove());
+    // Ungeprüfte und als geprüft belassene Tabellen: Fläche in eigener Farbe; geschwärzte sind ein Eintrag (unten)
+    for (const z of this.modell.zweifel) {
+      if (z.nr !== this.nr || z.entscheidung === "geschwaerzt") continue;
+      const d = el("div", `sw-zweifel ${z.entscheidung}`);
+      d.classList.toggle("gewaehlt", this.blockWahl === z.id);
+      d.dataset.block = String(z.id);
+      d.setAttribute("aria-hidden", "true");
+      this.lege(d, zuKasten(this.v, z.rechteck));
+      this.blatt.append(d);
+    }
     let n = 0;
     for (const e of this.modell.aufSeite(this.nr)) {
       n++;
@@ -282,13 +297,14 @@ export class Editor {
   }
 
   private beschreiben(e: Eintrag): string {
+    if (e.block !== undefined) return zweifelTexte().eintrag;
     if (!e.vorschlag) return "Schwärzung von Hand";
     return `Vorschlag${e.aktiv ? "" : " (zurückgenommen)"} – ${typName(e.vorschlag.typ, this.modell.art)}: ${e.vorschlag.begruendung} ` +
       `(Sicherheit: ${SICHERHEIT[e.vorschlag.sicherheit]})`;
   }
-  /** „Unsichere Stelle 2 von 5. “, wenn e ein unsicherer Vorschlag ist */
+  /** „Unsichere Stelle 2 von 5. “, wenn e ein unsicherer Vorschlag ist (gezählt mit den ungeprüften Tabellen) */
   private reihe(e: Eintrag): string {
-    const liste = this.modell.unsichere(), i = e.vorschlag?.sicherheit === "unsicher" ? liste.findIndex((f) => this.modell.eintragZu(f) === e) : -1;
+    const liste = this.modell.pruefliste(), i = e.vorschlag?.sicherheit === "unsicher" ? liste.findIndex((x) => x.fund && this.modell.eintragZu(x.fund) === e) : -1;
     return i < 0 ? "" : `Unsichere Stelle ${i + 1} von ${liste.length}. `;
   }
   private zeigeInfo(e = this.gewaehlt()?.eintrag): void {
@@ -297,8 +313,62 @@ export class Editor {
     if (this.info.textContent !== text) this.info.textContent = text;
   }
 
+  /** Karten der zweifelhaften Tabellen dieser Seite: Warnung und die zwei Entscheidungen */
+  private zeichneTabellen(): void {
+    const t = zweifelTexte(), alle = this.modell.zweifel.filter((z) => z.nr === this.nr);
+    this.tabellen.textContent = "";
+    alle.forEach((z, i) => {
+      const karte = el("div", `sw-tabelle ${z.entscheidung}`);
+      karte.classList.toggle("gewaehlt", this.blockWahl === z.id);
+      karte.dataset.block = String(z.id);
+      karte.setAttribute("role", "group");
+      const titel = t.titel(i + 1, alle.length);
+      karte.setAttribute("aria-label", titel);
+      karte.append(el("b", "", titel));
+      const knoepfe = el("div", "sw-tabelleknoepfe");
+      const taste = (k: HTMLButtonElement, name: string) => { k.dataset.taste = `b${z.id}${name}`; return k; };
+      if (z.entscheidung === "offen") {
+        karte.append(el("p", "", t.warnung));
+        knoepfe.append(
+          taste(knopf(t.schwaerzen, () => this.entscheiden(z, "geschwaerzt"), "primaer"), "s"),
+          taste(knopf(t.lassen, () => this.entscheiden(z, "gelassen")), "l"),
+        );
+      } else {
+        karte.append(el("p", "", `${t.warnung} ${z.entscheidung === "geschwaerzt" ? t.geschwaerzt : t.gelassen}`));
+        knoepfe.append(taste(knopf(t.aendern, () => this.entscheiden(z, "offen")), "a"));
+      }
+      karte.append(knoepfe);
+      this.tabellen.append(karte);
+    });
+  }
+  private entscheiden(z: Zweifel, entscheidung: Zweifel["entscheidung"]): void {
+    this.blockWahl = z.id;
+    this.modell.entscheiden(z, entscheidung);
+    // Fokus auf den ersten Knopf der Karte (die gedrückten sind jetzt weg)
+    this.tabellen.querySelector<HTMLElement>(`.sw-tabelle[data-block="${z.id}"] button`)?.focus({ preventScroll: true });
+  }
+
+  /** Von außen (Speichern gesperrt, grund = was fehlt): Seite des Blocks zeigen, Block markieren und seine Karte in den Blick */
+  async zweifelZeigen(z: Zweifel, fokus = true, grund = ""): Promise<void> {
+    if (z.nr !== this.nr || !this.dialog.open) await this.zeigen(z.nr);
+    if (this.nr !== z.nr) return;
+    this.wahl = null;
+    this.blockWahl = z.id;
+    this.aktualisieren();
+    this.blatt.querySelector(".sw-zweifel.gewaehlt")?.scrollIntoView({ block: "center", inline: "center" });
+    this.leiste.scrollTop = 0;
+    const t = zweifelTexte();
+    this.info.textContent = grund ? `${grund} ${t.warnung}` : `${this.zaehler(z)}${t.warnung}`;
+    if (fokus) this.tabellen.querySelector<HTMLElement>(`.sw-tabelle[data-block="${z.id}"] button`)?.focus({ preventScroll: true });
+  }
+  private zaehler(z: Zweifel): string {
+    const liste = this.modell.pruefliste(), i = liste.findIndex((x) => x.zweifel === z);
+    return i < 0 ? "" : `${zweifelTexte().titel(1, 1)} – ${i + 1} / ${liste.length}. `;
+  }
+
   private zeichneListe(): void {
     const merke = (document.activeElement as HTMLElement | null)?.dataset.taste;
+    this.zeichneTabellen();
     this.hinweis.textContent = "";
     if (this.modell.ohneText.has(this.nr)) this.hinweis.append(el("p", "sw-warnung", OHNE_TEXT));
     if (this.modell.mitFormular.has(this.nr)) this.hinweis.append(el("p", "sw-warnung", MIT_FORMULAR));
@@ -309,13 +379,14 @@ export class Editor {
     if (!alle.length) this.liste.append(el("p", "hinweis", "Noch keine Schwärzung auf dieser Seite."));
     alle.forEach((e, n) => {
       const zeile = el("div", "sw-zeile");
+      zeile.classList.toggle("block", e.block !== undefined);
       zeile.classList.toggle("gewaehlt", this.wahl?.id === e.id);
       zeile.classList.toggle("aus", !e.aktiv);
       const zeig = el("button", "sw-stelle");
       zeig.type = "button";
       zeig.dataset.taste = `w${e.id}`;
       zeile.classList.toggle("unsicher", e.vorschlag?.sicherheit === "unsicher");
-      zeig.append(el("b", "", `${n + 1}. ${e.vorschlag ? typName(e.vorschlag.typ, this.modell.art) : "Von Hand"}`));
+      zeig.append(el("b", "", `${n + 1}. ${e.vorschlag ? typName(e.vorschlag.typ, this.modell.art) : e.block !== undefined ? zweifelTexte().eintrag : "Von Hand"}`));
       if (e.vorschlag) {
         const unsicher = e.vorschlag.sicherheit === "unsicher" ? ", unsicher" : "";
         zeig.append(el("span", "", e.vorschlag.text), el("small", "", (e.aktiv ? "Vorschlag" : "zurückgenommen") + unsicher));
@@ -337,19 +408,38 @@ export class Editor {
       this.liste.append(zeile);
     });
     if (merke && document.activeElement === document.body) {
-      const ziel = this.liste.querySelector<HTMLElement>(`[data-taste="${merke}"]`) ?? this.liste.querySelector<HTMLElement>("button") ?? this.zeichnen;
+      const ziel = this.leiste.querySelector<HTMLElement>(`[data-taste="${merke}"]`) ?? this.liste.querySelector<HTMLElement>("button") ?? this.zeichnen;
       ziel.focus({ preventScroll: true });
     }
   }
 
-  /** Nächster unsicherer Vorschlag nach dem gewählten, sonst der erste ab dieser Seite; nach dem letzten wieder der erste. */
+  /**
+   * Nächster unsicherer Vorschlag oder ungeprüfter Block nach dem gewählten, sonst der erste ab dieser Seite; nach dem
+   * letzten wieder der erste.
+   */
   private async naechsteUnsichere(): Promise<void> {
-    const liste = this.modell.unsichere();
+    const liste = this.modell.pruefliste();
     if (!liste.length) return;
+    const nr = (x: (typeof liste)[number]) => x.fund?.nr ?? x.zweifel!.nr;
+    const stelle = (x: (typeof liste)[number]) => x.fund?.vorschlag.stelle ?? x.zweifel!.start;
     const jetzt = this.gewaehlt()?.eintrag;
-    const i = jetzt ? liste.findIndex((f) => this.modell.eintragZu(f) === jetzt) : -1;
-    const ab = liste.findIndex((f) => f.nr >= this.nr);
-    const f: Fund = liste[i >= 0 ? (i + 1) % liste.length : Math.max(0, ab)];
+    const block = this.modell.zweifel.find((z) => z.id === this.blockWahl);
+    let k: number;
+    const i = jetzt ? liste.findIndex((x) => x.fund && this.modell.eintragZu(x.fund) === jetzt) : -1;
+    if (i >= 0) k = (i + 1) % liste.length;
+    else if (block) {
+      // nach dem gewählten Block; ist er eben entschieden worden, steht er nicht mehr in der Liste
+      const n = liste.findIndex((x) => nr(x) > block.nr || (nr(x) === block.nr && stelle(x) > block.start));
+      k = n < 0 ? 0 : n;
+    } else k = Math.max(0, liste.findIndex((x) => nr(x) >= this.nr));
+    const ziel = liste[k];
+    if (ziel.zweifel) {
+      await this.zweifelZeigen(ziel.zweifel, false);
+      this.pruefen.focus({ preventScroll: true });
+      return;
+    }
+    const f = ziel.fund;
+    this.blockWahl = null;
     if (f.nr !== this.nr) await this.zeigen(f.nr);
     const e = this.modell.eintragZu(f);
     if (!e || this.nr !== f.nr) return;
@@ -375,6 +465,7 @@ export class Editor {
   }
   private waehlen(w: { id: number; i: number } | null): void {
     this.wahl = w;
+    if (w) this.blockWahl = null;
     this.blatt.querySelectorAll<HTMLElement>(".sw-rechteck").forEach((d) => d.classList.toggle("gewaehlt", this.istWahl(this.kennung(d)!)));
     this.zeichneGriffe();
     this.zeichneListe();

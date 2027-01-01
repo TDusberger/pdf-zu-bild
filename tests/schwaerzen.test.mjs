@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { getDocument, OPS as PDFJS_OPS } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { browserStarten, gruppe, PROJEKT, TMP } from "./hilfen.mjs";
 import { dunkel, durchgesickert, gleich, nurSchwarz, pngLesen, schwarz, zugeschnitten } from "./png.mjs";
-import { ANGABEN, ARZTBRIEF_FREI, druckPdfs, ENGE_SEITEN, FREI_150, SEHR_ENGE_SEITEN, LEERE_ARTEN, MIETE, NEU_150, engeTabelle, handPdf, leereTabelle, TABELLE, TABELLE_ZUSATZ } from "./schwaerzen-pdf.mjs";
+import { ANGABEN, ARZTBRIEF_FREI, druckPdfs, ENGE_SEITEN, FREI_150, SEHR_ENGE_SEITEN, LEERE_ARTEN, MIETE, NEU_150, PASSWORT, engeTabelle, handPdf, leereTabelle, TABELLE, TABELLE_ZUSATZ } from "./schwaerzen-pdf.mjs";
 import { bedienungsMaengel } from "./schwaerzen-maengel.mjs";
 import { serverStarten } from "./vercel-server.mjs";
 
@@ -201,8 +201,8 @@ export async function ausfuehren() {
     g.pruefe("Kachelknöpfe: Mehrzahl, Einzahl und ohne Schwärzung", (await knoepfe(p)).join("|") === `${alle[0]} Schwärzungen – bearbeiten|1 Schwärzung – bearbeiten|Schwärzen`, (await knoepfe(p)).join(" | "));
     await oeffnen(p, 1);
     const erklaerung = p.locator(".sw-leiste > .sw-warnung"), erklaerungstext = await erklaerung.textContent();
-    g.pruefe("Erklärtext im Editor sichtbar: nur auf diesem Gerät, ohne Gewähr, 0,8 MB Wortlisten",
-      await erklaerung.isVisible() && ["nur auf diesem Gerät", "ohne Gewähr", "unvollständig", "0,8 MB"].every((t) => erklaerungstext.includes(t)));
+    g.pruefe("Erklärtext im Editor sichtbar: nur auf diesem Gerät, ohne Gewähr, 1 MB Wortlisten",
+      await erklaerung.isVisible() && ["nur auf diesem Gerät", "ohne Gewähr", "unvollständig", "rund 1 MB"].every((t) => erklaerungstext.includes(t)));
     await p.click('[aria-label="Nächste Seite"]');
     await p.click('[aria-label="Nächste Seite"]');
     await p.waitForFunction(() => document.querySelector(".sw-titel").textContent === "Seite 3 schwärzen");
@@ -827,12 +827,17 @@ export async function ausfuehren() {
       const { abstand, art } = liste[i];
       const wo = (rahmen) => `${art} ${abstand} pt ${rahmen ? "mit" : "ohne"} Rahmen`;
       // Name über zwei Zeilen einer Zelle („Yasemin⏎Oberreit“; Word und Edge schreiben die Zelle ganz, dann die nächste):
-      // pdf-textaufbereitung fasst mehrzeilige Zellen nicht zusammen, jeder Teil muss für sich vorgeschlagen werden
-      for (const w of ["Yasemin", "Oberreit"]) for (let k = st.text.indexOf(w); k >= 0; k = st.text.indexOf(w, k + 1)) {
-        const f = funde.find((x) => x.start <= k && x.ende >= k + w.length);
-        if (!f || !/^(PATIENT|PERSON)$/.test(f.typ)) umbrochen.push(`${art} ${abstand} pt „${w}“: ${f?.typ ?? "kein Vorschlag"}`);
+      // seit pdf-textaufbereitung 1.1.0 (zellenZusammenfassen) wieder in seiner Tabellenzeile, ein sicherer Vorschlag mit
+      // einem Rechteck je Seitenzeile
+      const name = "Yasemin Oberreit";
+      for (let k = st.text.indexOf("Yasemin"); k >= 0; k = st.text.indexOf("Yasemin", k + 1)) {
+        const f = funde.find((x) => x.start <= k && x.ende >= k + name.length);
+        const r = f ? stelleZuRechtecken(st, f.start, f.ende, inhalt.styles, glyphen.breite) : [];
+        if (st.text.slice(k, k + name.length) !== name || !f || !/^(PATIENT|PERSON)$/.test(f.typ) || f.sicherheit !== "sicher" || r.length !== 2 || !(r[0].y1 > r[1].y2 - 2))
+          umbrochen.push(`${art} ${abstand} pt: ${JSON.stringify(st.text.slice(k, k + name.length))} ${f ? `${f.typ} ${f.sicherheit}, ${r.length} Rechtecke` : "kein Vorschlag"}`);
         else teile.add(`${f.text.replace(/\s+/g, " ")}: ${f.typ} ${f.sicherheit}`);
       }
+      if (/(^|\n)Oberreit/.test(st.text)) umbrochen.push(`${art} ${abstand} pt: „Oberreit“ allein in einer Zeile`);
       for (const rahmen of [true, false]) {
         const zeilen = engeTabelle(versatz + i, rahmen);
         // Vorschläge der Tabelle (Art und Sicherheit je Zelle), unabhängig von den Werten: in allen Tabellen gleich?
@@ -864,7 +869,7 @@ export async function ausfuehren() {
     }
     g.pruefe(`${titel}: Nummern mit dem Typ ihrer Spalte, auch nach einer Zeile mit nur einer gefüllten Zelle, nach leerer Mitte und mit leeren Zellen am Ende`,
       !falsch.length, falsch.join(" | ") || `${liste.length * 2} Tabellen; halbleere Zeile: ${[...halbleer]}; letzte Zellen leer: ${[...endeLeer]}`);
-    g.pruefe(`${titel}: Name über zwei Zeilen einer Zelle, jeder Teil als Person vorgeschlagen`, !umbrochen.length && teile.size > 0,
+    g.pruefe(`${titel}: Name über zwei Zeilen einer Zelle als ein sicherer Vorschlag, ein Rechteck je Zeile`, !umbrochen.length && teile.size > 0,
       umbrochen.join(" | ") || [...teile].join(", "));
     if (sehr) g.pruefe(`${titel}: in allen Tabellen dieselben Vorschläge (Art und Sicherheit je Zelle)`, new Set(muster.values()).size === 1,
       [...new Set(muster.values())].map((m) => `${[...muster].filter(([, v]) => v === m).map(([k]) => k).join(", ")}: ${m}`).join(" ‖ "));
@@ -986,6 +991,134 @@ export async function ausfuehren() {
     await Promise.all([a.zu(), b.zu()]);
   }
 
+  // ---------- Tabellen, die nicht sicher gelesen werden konnten (zweifelhafteTabellen, pdf-textaufbereitung 1.1.0) ----------
+  // tests/dateien/wieLeerzeichen.pdf stammt aus den Tests des Anonymitäts-Checks (auch in pdf-textaufbereitung,
+  // test/pdf/check/): Kopf „Station Zimmer Fallnummer Telefon“ nur ein Leerzeichen auseinander, alle Angaben erfunden.
+  async function zweifel() {
+    const datei = join(PROJEKT, "tests/dateien/wieLeerzeichen.pdf");
+    // In Node: Block über die ganze Tabelle, auch mit spaltenOhneKopf; der Text bleibt, wie das Paket ihn liefert
+    const { seitentextBauen } = await import("../src/schwaerzen/text.ts");
+    const { textebeneBauen } = await import("pdf-textaufbereitung");
+    const doc = await getDocument({ data: new Uint8Array(readFileSync(datei)), verbosity: 0 }).promise;
+    const seite = await doc.getPage(1), inhalt = await seite.getTextContent(), glyphen = await glyphenVon(seite);
+    const elemente = inhalt.items.filter((x) => "str" in x);
+    const st = seitentextBauen(elemente, glyphen), paket = textebeneBauen(elemente, glyphen, { spaltenOhneKopf: true, zellenZusammenfassen: true });
+    const z = st.zweifelhafteTabellen;
+    g.pruefe("wieLeerzeichen.pdf: ein zweifelhafter Block vom Kopf bis zur letzten Zeile, mit „Ottokar Wiesengrund“; Text unverändert wie im Paket",
+      z.length === 1 && z[0].start === 0 && z[0].ende === st.text.length && st.text.slice(z[0].start, z[0].ende).includes("Ottokar Wiesengrund") && st.text === paket.text,
+      JSON.stringify(z) + " " + JSON.stringify(paket.zweifelhafteTabellen));
+    const mitBlock = [];
+    for (const [name, datei] of Object.entries(pdf)) {
+      const d = await getDocument({ data: new Uint8Array(readFileSync(datei)), verbosity: 0 }).promise;
+      for (let nr = 1; nr <= d.numPages; nr++) {
+        const s = await d.getPage(nr), els = (await s.getTextContent()).items.filter((x) => "str" in x);
+        if (els.length && seitentextBauen(els, await glyphenVon(s)).zweifelhafteTabellen.length) mitBlock.push(`${name} S. ${nr}`);
+      }
+    }
+    g.pruefe("Kein zweifelhafter Block auf den übrigen Test-PDFs (Tabellen, enge und sehr enge Tabellen, leere Zellen, Briefe)", !mitBlock.length, mitBlock.join(", "));
+
+    // „Ottokar Wiesengrund“ auf der Seite (Anteile 0…1, etwas innerhalb der Glyphen)
+    const [w, h] = [seite.view[2], seite.view[3]];
+    const ottokar = elemente.find((e) => e.str.includes("Ottokar"));
+    const [, , , gr, ox, oy] = ottokar.transform;
+    const kasten = { x1: ox / w, x2: (ox + ottokar.width) / w, y1: 1 - (oy + 0.7 * gr) / h, y2: 1 - (oy - 0.15 * gr) / h };
+
+    const { p, zu } = await kontext();
+    await laden(p, datei, 1);
+    await einstellen(p, 100, false);
+    const original = await speichern(p, 1); // vor der Suche: nichts bekannt, nichts gesperrt
+    await vorschlagen(p, true);
+    const karte = await p.$$eval(".sw-tabelle", (l) => l.map((k) => ({ text: k.textContent, knoepfe: [...k.querySelectorAll("button")].map((b) => b.textContent), erste: k === k.parentElement.parentElement.firstElementChild?.firstElementChild })));
+    const flaeche = await p.$$eval(".sw-zweifel", (l) => l.map((d) => ({ farbe: getComputedStyle(d).outlineColor, hg: getComputedStyle(d).backgroundColor, klick: getComputedStyle(d).pointerEvents })));
+    g.pruefe("Block im Editor: Fläche in eigener Farbe (Violett, nicht Gelb), Karte ganz oben in der Leiste mit Warnung und zwei Entscheidungen",
+      karte.length === 1 && karte[0].erste && karte[0].text.includes("Diese Tabelle konnte nicht sicher gelesen werden. Namen darin können fehlen. Bitte prüfen.")
+      && karte[0].knoepfe.join("|") === "Ganzen Block schwärzen|Geprüft, so lassen"
+      && flaeche.length === 1 && flaeche[0].farbe === "rgb(124, 58, 237)" && /124, 58, 237/.test(flaeche[0].hg) && flaeche[0].klick === "none",
+      JSON.stringify({ karte, flaeche }));
+    await p.screenshot({ path: join(TMP, "sw-zweifel-editor.png") });
+    const unsicher = await p.$$eval(".sw-rechteck.unsicher", (l) => l.length);
+    const pruefen = await p.textContent(".sw-pruefen");
+    g.pruefe("„Unsichere prüfen“ zählt den offenen Block mit und springt zuerst zu ihm (Stelle 0)", pruefen === `Unsichere prüfen (${unsicher + 1})` && unsicher > 0, pruefen);
+    await p.click(".sw-pruefen");
+    await p.waitForSelector(".sw-tabelle.gewaehlt");
+    g.pruefe("Sprung zum Block: Karte und Fläche hervorgehoben, Warnung in der Beschreibung", (await p.$$(".sw-zweifel.gewaehlt")).length === 1 && (await p.textContent(".sw-info")).includes("nicht sicher gelesen"),
+      await p.textContent(".sw-info"));
+    await p.click(".sw-fertig");
+    g.pruefe("Kachel sagt, was fehlt", ((await p.textContent(".sw-kachelhinweis")) ?? "").includes("Tabelle noch nicht geprüft"), await p.textContent(".sw-kachelhinweis"));
+
+    // Speichern und Kopieren gesperrt: Meldung, was fehlt, Editor springt zum Block, Fokus auf der ersten Entscheidung
+    let downloads = 0;
+    p.on("download", () => downloads++);
+    const gesperrt = [];
+    for (const [name, klick] of [["Als PNG speichern", () => p.locator(".kachel").first().getByText("Als PNG speichern").click()], ["Alle Seiten speichern", () => p.click("#alleSpeichern")],
+      ["Kopieren", () => p.locator(".kachel").first().getByRole("button", { name: /kopieren/i }).click()]]) {
+      await frei(p);
+      await klick();
+      await p.waitForSelector(".sw-dialog[open] .sw-tabelle.gewaehlt");
+      const info = await p.textContent(".sw-info"), fokus = await p.evaluate(() => document.activeElement?.textContent);
+      if (!info.startsWith("Noch nicht möglich: Eine Tabelle auf Seite 1 ist nicht geprüft.") || fokus !== "Ganzen Block schwärzen") gesperrt.push(`${name}: ${info.slice(0, 80)} · Fokus ${fokus}`);
+      await p.keyboard.press("Escape");
+    }
+    await frei(p);
+    await p.waitForTimeout(500);
+    const meldung = await p.textContent("#meldung").catch(() => "");
+    g.pruefe("Speichern, Alle Seiten speichern und Kopieren gesperrt: nichts heruntergeladen, Editor zeigt den Block, Fokus auf „Ganzen Block schwärzen“",
+      !gesperrt.length && downloads === 0, gesperrt.join(" | ") || `${downloads} Downloads · ${meldung}`);
+
+    // „Ganzen Block schwärzen“: Fläche wird schwarz, Speichern geht, „Ottokar Wiesengrund“ im PNG rein schwarz
+    await oeffnen(p, 1);
+    await p.locator(".sw-tabelle").getByRole("button", { name: "Ganzen Block schwärzen" }).click();
+    const nachher = await p.textContent(".sw-pruefen");
+    const eintrag = await p.locator(".sw-zeile.block b").allTextContents();
+    g.pruefe("Nach „Ganzen Block schwärzen“: Eintrag „Tabelle, ganz geschwärzt“, ein offener Block weniger, Karte mit „Entscheidung ändern“",
+      nachher === `Unsichere prüfen (${unsicher})` && eintrag.length === 1 && eintrag[0].endsWith("Tabelle, ganz geschwärzt")
+      && (await p.locator(".sw-tabelle button").allTextContents()).join() === "Entscheidung ändern", `${nachher} · ${eintrag}`);
+    await p.click(".sw-fertig");
+    const bild = await speichern(p, 1);
+    let tinte = 0;
+    for (let y = Math.ceil(kasten.y1 * original.h); y < Math.floor(kasten.y2 * original.h); y++) for (let x = Math.ceil(kasten.x1 * original.w); x < Math.floor(kasten.x2 * original.w); x++) if (dunkel(original, x, y, 160)) tinte++;
+    g.pruefe("PNG 100 dpi: „Ottokar Wiesengrund“ ganz schwarz (vorher Schrift an dieser Stelle)", tinte > 50 && nurSchwarz(bild, kasten) && !nurSchwarz(original, kasten), `${tinte} Tintenpixel vorher`);
+
+    // „Entscheidung ändern“ → wieder gesperrt; „Geprüft, so lassen“ → Speichern geht, der Block bleibt lesbar
+    await oeffnen(p, 1);
+    await p.locator(".sw-tabelle").getByRole("button", { name: "Entscheidung ändern" }).click();
+    g.pruefe("„Entscheidung ändern“: Block wieder offen, die Schwärzung der Fläche ist weg", (await p.locator(".sw-tabelle button").allTextContents()).join("|") === "Ganzen Block schwärzen|Geprüft, so lassen"
+      && !(await p.$(".sw-zeile.block")));
+    // Englische Fassung der Texte, wenn die Seite als englisch ausgezeichnet ist
+    await p.evaluate(() => { document.documentElement.lang = "en"; });
+    await p.click(".sw-fertig");
+    await oeffnen(p, 1); // zeichnet die Leiste neu
+    const englisch = await p.$eval(".sw-tabelle", (k) => k.textContent);
+    await p.evaluate(() => { document.documentElement.lang = "de"; });
+    await p.click(".sw-fertig");
+    await oeffnen(p, 1);
+    g.pruefe("Englische Texte: Warnung und Entscheidungen ohne Fachbegriffe", englisch.includes("This table could not be read reliably. Names in it may be missing. Please check.")
+      && englisch.includes("Black out whole block") && englisch.includes("Checked, leave as is"), englisch);
+    await p.locator(".sw-tabelle").getByRole("button", { name: "Geprüft, so lassen" }).click();
+    await p.click(".sw-fertig");
+    const gelassen = await speichern(p, 1);
+    g.pruefe("„Geprüft, so lassen“: Speichern geht, „Ottokar Wiesengrund“ bleibt lesbar, kein Hinweis mehr an der Kachel",
+      !nurSchwarz(gelassen, kasten) && !((await p.textContent(".sw-kachelhinweis").catch(() => "")) ?? "").includes("Tabelle"));
+    await p.screenshot({ path: join(TMP, "sw-zweifel.png") });
+    await zu();
+  }
+
+  // ---------- Neue Stufe passwort-kontext:unbestaetigt (personendaten-erkennung 1.6.1) ----------
+  async function passwort() {
+    const { sicherheitVon } = await import("../src/schwaerzen/texte.ts");
+    const stufen = [["sicher", "sicher"], ["wahrscheinlich", "wahrscheinlich"], ["unsicher", "unsicher"], [undefined, "unsicher"], ["passwort-kontext:unbestaetigt", "unsicher"], ["fraglich", "unsicher"]];
+    g.pruefe("Unbekannte und künftige Stufen gelten als unsicher, nie als „nicht vorschlagen“", stufen.every(([a, b]) => sicherheitVon(a) === b));
+    const { p, zu } = await kontext();
+    await laden(p, pdf.passwort, 1);
+    await vorschlagen(p, true);
+    const r = await p.$$eval(".sw-rechteck", (l) => l.map((d) => ({ title: d.title, unsicher: d.classList.contains("unsicher"), aus: d.classList.contains("aus"), rand: getComputedStyle(d).boxShadow })));
+    const wort = r.filter((x) => x.title.includes("Passwort"));
+    g.pruefe(`„Das Passwort ist ${PASSWORT.wort}“: vorgeschlagen und vorausgewählt, gelber Rand, verständliche Begründung mit „(Sicherheit: unsicher)“`,
+      wort.length === 1 && wort[0].unsicher && !wort[0].aus && /255, 214, 10/.test(wort[0].rand) && /vielleicht ein Passwort.*\(Sicherheit: unsicher\)$/.test(wort[0].title)
+      && r.some((x) => x.title.includes("Herr") && !x.unsicher), JSON.stringify(r.map((x) => x.title)));
+    await zu();
+  }
+
   // ---------- Neu in personendaten-erkennung 1.5.0: Berufe, Einrichtungen, Stationen, Durchwahl, ungefähre Daten ----------
   async function neu150() {
     const { seitentextBauen, stelleZuRechtecken } = await import("../src/schwaerzen/text.ts");
@@ -1048,9 +1181,9 @@ export async function ausfuehren() {
       typName("ADRESSE") === "Straße, Postfach" && typName("AUFTRAGSNUMMER") === "Auftrags- oder Labornummer" && typName("PATIENT") === "Person (Patient, Betroffene)"
       && ["ANGEHOERIGER", "ARZT", "PFLEGE", "PERSONAL", "PERSON"].every((t) => typName(t).startsWith("Person (")));
     const paket = JSON.parse(readFileSync(join(PROJEKT, "node_modules/personendaten-erkennung/package.json"), "utf8")).version;
-    g.pruefe("personendaten-erkennung installiert in Version 1.5.4", paket === "1.5.4", paket);
+    g.pruefe("personendaten-erkennung installiert in Version 1.6.1", paket === "1.6.1", paket);
     const aufbereitung = JSON.parse(readFileSync(join(PROJEKT, "node_modules/pdf-textaufbereitung/package.json"), "utf8")).version;
-    g.pruefe("pdf-textaufbereitung installiert in Version 1.0.0", aufbereitung === "1.0.0", aufbereitung);
+    g.pruefe("pdf-textaufbereitung installiert in Version 1.1.0", aufbereitung === "1.1.0", aufbereitung);
     const quelle = readFileSync(join(PROJEKT, "src/schwaerzen/vorschlaege.ts"), "utf8");
     const ops = [...quelle.match(/OPS = \{([^}]*)\}/)[1].matchAll(/(\w+): (\d+)/g)];
     g.pruefe("OPS-Nummern (Glyphenbreiten und Unterschneidung) stimmen mit der installierten pdf.js-Version überein", ops.length === 11 && ops.every(([, k, v]) => PDFJS_OPS[k] === Number(v)));
@@ -1066,6 +1199,7 @@ export async function ausfuehren() {
     await Promise.all([lauf("Fehlerfall", fehlerfall), lauf("Unterbrechen", unterbrechen), lauf("Ränder", raender), lauf("Lebenslauf", lebenslauf), lauf("Ohne Funde", ohneFunde), lauf("Warnung", warnung)]);
     await Promise.all([lauf("Neu in 1.5.0", neu150), lauf("Sehr enge Tabellen", () => engeTabellen(true))]);
     await Promise.all([lauf("Tabelle", tabelle), lauf("Enge Tabellen", () => engeTabellen()), lauf("Sicherheit", sicherheit), lauf("Leere Zellen", leereZellen)]);
+    await Promise.all([lauf("Zweifelhafte Tabellen", zweifel), lauf("Passwort", passwort)]);
     g.pruefe("Keine CSP-Verstöße und Skriptfehler", !befunde.fehler.length, befunde.fehler.join(" | "));
     g.pruefe("Keine Anfragen an andere Adressen", !befunde.fremd.length, befunde.fremd.join(", "));
     const falsch = server.protokoll.filter((a) => a.status !== 200 && a.status !== 0);

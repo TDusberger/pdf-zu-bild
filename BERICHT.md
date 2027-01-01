@@ -263,3 +263,53 @@ Angeregt durch den Nachtrag „Wechsel zwischen PDFs“ im Bericht des Anonymit�
 - **Größe:** `index.html`, Start-JavaScript (458.655 Byte) und Start-CSS sind gleich groß geblieben. Der nachgeladene Teil mit den Vorschlägen wächst von 10.871 auf 17.184 Byte, die Lizenzanzeige (nur beim Aufklappen) von 8.759 auf 8.959 Byte. `sw.js` wächst um 47 Byte, weil der neue Lizenztext in der Dateiliste steht.
 - **Rückmeldungen zur Textaufbereitung** stehen ab jetzt nur noch in [TEXTAUFBEREITUNG-RUECKMELDUNG.md](TEXTAUFBEREITUNG-RUECKMELDUNG.md).
 - **Ergebnis:** `npm test` ergibt 311 bestanden und 0 fehlgeschlagen, `npm run check` ist grün.
+
+## Nachtrag: personendaten-erkennung v1.6.1 und pdf-textaufbereitung v1.1.0 (01.01.2027)
+
+Umbrochene Namen in Tabellenzellen sind wieder je ein sicherer Vorschlag. Auf allen 51 Vergleichs-PDFs ging dabei kein Vorschlag verloren, und keine Glyphe, die vorher geschwärzt war, ist jetzt offen. Tabellen, die nicht sicher gelesen werden konnten, zeigt der Editor jetzt violett mit Warnung und zwei Entscheidungen; bis jede solche Tabelle entschieden ist, lässt sich ihre Seite weder kopieren noch speichern. `npm test` ergibt 325 bestanden und 0 fehlgeschlagen, `npm run check` ist grün, nichts ist committet.
+
+- **Umstellung:** `npm install github:TDusberger/personendaten-erkennung#v1.6.1 github:TDusberger/pdf-textaufbereitung#v1.1.0`, ausdrücklich (Commits b31df65 und 1de8fd8). Die Versionstests prüfen 1.6.1 und 1.1.0.
+- **Vergleichsstand** vor dem Umbau wie beim letzten Mal: 51 PDFs (22 Test-PDFs, 29 LibreOffice-PDFs samt Gegenproben), 110 Seiten, beide Arten des Dokuments, Seitentext und Vorschläge mit Typ, Sicherheit und Rechtecken. Das waren 2.620 Funde, derselbe Stand wie am Ende des letzten Nachtrags.
+- **personendaten-erkennung 1.6.1 allein** ändert auf allen 51 PDFs nichts: 2.620 Funde, alle gleich.
+- **pdf-textaufbereitung 1.1.0 mit `zellenZusammenfassen: true`:** 30 Seiten haben einen anderen Text, nur in `schwaerzen-eng`, `schwaerzen-sehr-eng` (je mit „nur“-Fassung) und den zwei Word-Tabellen aus LibreOffice mit schmaler Namensspalte. Einzeln:
+  - **Zusammengefasst:** Je Art werden 128 Teilvorschläge wieder zu 64 Vorschlägen: „Yasemin Oberreit“ 58-mal, „Henrike Falkenrath“, „Ludwig Brandstätter“ und „Konrad Ulmenhof“ je 2-mal. Alle 64 sind sicher; vorher war der zweite Teil bei „Oberreit“ und „Falkenrath“ nur unsicher. Die Rechtecke sind genau dieselben wie vorher, nur in einem Vorschlag, eines je Seitenzeile.
+  - **Sonst gleich:** Die übrigen 2.364 Funde haben denselben Typ, dieselbe Sicherheit und dieselben Rechtecke.
+  - **Gegen die frühere eigene Aufbereitung** (vor der Umstellung auf das Paket): kein verlorener, neuer oder anders eingestufter Vorschlag. Anders liegen nur die 142 Rechtecke, die der letzte Nachtrag erklärt (Blocksatz, geteilte Zellstücke).
+  - **Einschränkung:** Eine Bemerkung, die Edge erst nach der nächsten Zelle weiterschreibt, bleibt eine eigene Zeile (`Kontrolle in⏎⇥⇥⇥sechs Wochen`). Das war in der früheren eigenen Aufbereitung genauso, und auf den Testdateien steht dort keine Personenangabe.
+- **Prüfung an den Glyphen** wiederholt, mit der Lage jeder Glyphe wie pdf.js sie zeichnet:
+  - **Alte Funde gegen neue Rechtecke:** Jede Glyphe, die vorher unter einem Rechteck lag, liegt auch nachher darunter.
+  - **Nur teilweise bedeckt** ist weiter nur der bekannte Fall: 0,13 pt Vorbreite am „r“ von „Ludwig Brandstätter“ in der sehr engen Tabelle, vorher wie nachher, im PNG-Test rein schwarz.
+  - **Satzzeichen am Wort:** Rechtecke reichen an genau denselben Stellen wie vorher in ein Komma oder einen Punkt direkt am Wort.
+- **Zweifelhafte Tabellen** (`zweifelhafteTabellen`):
+  - **Im Editor:** Die Fläche ist violett markiert, anders als der gelbe Rand unsicherer Vorschläge und der orangefarbene der übrigen. Ganz oben in der Leiste steht „Diese Tabelle konnte nicht sicher gelesen werden. Namen darin können fehlen. Bitte prüfen.“ mit **Ganzen Block schwärzen** und **Geprüft, so lassen**. Danach bleibt die Karte mit dem Stand und **Entscheidung ändern**. „Ganzen Block schwärzen“ legt ein Rechteck über die ganze Fläche; es lässt sich wie eines von Hand verschieben oder löschen, gelöscht ist der Block wieder offen.
+  - **Kopieren und Speichern:** Alle Wege sind gesperrt, solange auf den betroffenen Seiten ein Block offen ist, auch die Knöpfe an der einzelnen Kachel. Die Kachel sagt „Tabelle noch nicht geprüft – …“. Ein Klick meldet, was fehlt („Noch nicht möglich: Eine Tabelle auf Seite 1 ist nicht geprüft. …“), öffnet den Editor beim Block und setzt den Fokus auf „Ganzen Block schwärzen“. Die Sperre gilt auch für Seiten, deren Editor nie offen war.
+  - **„Unsichere prüfen“** zählt offene Blöcke mit und springt nach Seite und Stelle zu ihnen.
+  - **Texte** auf Deutsch und Englisch, ohne Fachbegriffe. pdf-zu-bild ist eine deutsche Seite; die englische Fassung greift, wenn die Seite als englisch ausgezeichnet ist.
+  - **Lücke im Paket, überbrückt:** Mit `spaltenOhneKopf: true` meldet das Paket den Block in `wieLeerzeichen.pdf` gar nicht und in `telefonRechts.pdf` ohne die letzte Zeile. Es nimmt alle Tabellen aus, auch die ohne Kopf, zu denen die Zeilen unter dem Kopf dann zählen. [text.ts](src/schwaerzen/text.ts) holt die Blöcke zusätzlich aus einem zweiten Aufruf mit der strengen Regel und überträgt sie über die Textelemente; der Text bleibt der des ersten Aufrufs. Die Lücke steht als Nr. 2 in [TEXTAUFBEREITUNG-RUECKMELDUNG.md](TEXTAUFBEREITUNG-RUECKMELDUNG.md).
+  - **Auf den 51 Vergleichs-PDFs** gibt es keinen Block; Text und Vorschläge sind mit der Überbrückung unverändert.
+- **Test mit `wieLeerzeichen.pdf`:** Die Datei stammt aus den Tests des Anonymitäts-Checks, liegt auch im Paket unter `test/pdf/check/` und jetzt in `tests/dateien/`; alle Angaben darin sind erfunden. Geprüft wird:
+  - der Block über die ganze Tabelle, mit „Ottokar Wiesengrund“, den die Erkennung dort nicht vorschlägt;
+  - Karte, Farbe und Knöpfe im Editor und der Sprung von „Unsichere prüfen“;
+  - die Sperre von Speichern, „Alle Seiten speichern“ und Kopieren, ohne Download;
+  - nach „Ganzen Block schwärzen“: im PNG mit 100 dpi ist „Ottokar Wiesengrund“ ganz schwarz, vorher stand dort Schrift;
+  - „Entscheidung ändern“, die englischen Texte und „Geprüft, so lassen“ (Speichern geht, der Name bleibt lesbar).
+
+  Ein weiterer Test stellt sicher, dass keine der übrigen Test-PDFs einen Block ergibt.
+- **Neue Stufe `passwort-kontext:unbestaetigt`:** Sie kommt aus dem Paket als `sicherheit: "unsicher"` mit der Begründung „Ein Wort nach „Passwort ist“ – vielleicht ein Passwort“. Neu ist, dass pdf-zu-bild jede Stufe außer „sicher“ und „wahrscheinlich“ als unsicher behandelt, auch eine künftige: vorausgewählt, gelb markiert, nie weggelassen. Bisher wäre eine unbekannte Stufe ohne gelben Rand durchgegangen. Neue Test-PDF `schwaerzen-passwort.pdf` mit „Das Passwort ist Nordlicht.“.
+- **Neu in der Erkennung seit 1.6.0: zwei nachgeladene Fachwortlisten**, medizinische Fachwörter aus Wikidata (CC0) und aus Wiktionary (CC BY-SA 4.0), dazu eigene Markerkürzel. Laut Paket nutzt die Erkennung selbst sie nicht, `ladeWoerterbuecher()` lädt sie aber mit.
+  - **Lokal und offline:** Sie werden als eigene Dateien vom selben Server ausgeliefert, stehen für den Offline-Betrieb in `sw.js` und mit ihren Quellen in „Lizenzen“. `npm run check` bestätigt beides, es gibt keine fremden Hosts, die CSP ist unverändert.
+  - **Größe:** Die nachgeladene Erkennung wächst von 2.092.276 auf 2.588.883 Byte, gepackt auf rund 1,05 MB. Davon entfallen 209 KB gepackt auf die zwei neuen Listen. Der Editor sagt deshalb jetzt „rund 1 MB“ statt „rund 0,8 MB“, die README ebenso.
+- **Größe der eigenen Dateien:**
+
+  | Datei | vorher | jetzt |
+  |---|--:|--:|
+  | `index.html`, Start-CSS | 35.953, 20.933 | unverändert |
+  | Start-JavaScript | 458.655 | 458.666 |
+  | `sw.js` | 4.158 | 4.264 |
+  | Schwärzen (JS, CSS) | 27.113, 5.698 | 32.823, 6.521 |
+  | Vorschläge | 17.184 | 21.522 |
+  | Lizenzanzeige | 8.959 | 11.082 |
+
+  Die 11 Byte mehr im Start-JavaScript kommen daher, dass die Knöpfe an der einzelnen Kachel ihre Seite jetzt an die Prüfung vor dem Speichern übergeben; sonst wären sie nicht gesperrt. `sw.js` nennt die zwei neuen Wortlisten, die Lizenzanzeige ihre Quellen.
+- **Ausreißer beim Bauen, wieder aufgetreten:** Nach `npm test` aus der Git-Bash war die Start-JavaScript-Datei zweimal 902.253 Byte groß; pdf.js steckte darin doppelt. Es reichte, den Zeitstempel einer Quelldatei zu ändern. Aus PowerShell ergab derselbe Stand immer 458.666 Byte, und danach auch die Git-Bash wieder. Ein Versuch mit einem anderen Pfad für den Alias `#plattform` blieb ohne klares Ergebnis, weil die Gegenprobe den Fehler nicht mehr zeigte; [vite.config.ts](vite.config.ts) ist unverändert. Der ausgelieferte Stand in `dist-web` ist der normale mit 458.666 Byte. Vercel baut unter Linux und sollte nicht betroffen sein. Eine Prüfung in `npm run check`, dass pdf.js nur einmal in der Startdatei steht, würde einen solchen Build abfangen.
+- **Ergebnis:** `npm test` ergibt 325 bestanden und 0 fehlgeschlagen (Web 89, Feinheiten 61, Schwärzen 159, Wechsel 16), `npm run check` ist grün.

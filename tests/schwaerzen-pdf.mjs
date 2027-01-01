@@ -159,6 +159,10 @@ const MIETSEITEN = `<h1>Übergabeprotokoll</h1>
   <p>Lagernummer 48213</p><p class="u">Abgerechnet über Kundennummer 772341.</p>
   <p>Vermieter Quorvald Brinkeslau übergibt die Schlüssel.</p><p>Ansprechpartnerin ist Mareike.</p>`;
 
+/** Neue Stufe in personendaten-erkennung 1.6.1: ein Wort nach „Passwort ist“ ist ein unsicherer Fund (passwort-kontext:unbestaetigt). */
+export const PASSWORT = { wort: "Nordlicht", sicher: "Ludwig Brandstätter" };
+const PASSWORTSEITE = `<p>Zugang zum Patientenportal für Herrn ${PASSWORT.sicher}, Station 4B.</p><p>Das Passwort ist ${PASSWORT.wort}.</p>`;
+
 export async function druckPdfs(browser) {
   const ordner = join(TMP, "fixtures");
   mkdirSync(ordner, { recursive: true });
@@ -207,6 +211,9 @@ export async function druckPdfs(browser) {
   await seite.setContent(`<style>@page{size:A4;margin:25mm}body{margin:0;font:11pt Arial}.u{break-after:page}</style>${MIETSEITEN}`);
   aus.miete = join(ordner, "schwaerzen-miete.pdf");
   writeFileSync(aus.miete, await seite.pdf({ preferCSSPageSize: true }));
+  await seite.setContent(`<style>@page{size:A4;margin:25mm}body{margin:0;font:11pt Arial}</style>${PASSWORTSEITE}`);
+  aus.passwort = join(ordner, "schwaerzen-passwort.pdf");
+  writeFileSync(aus.passwort, await seite.pdf({ preferCSSPageSize: true }));
   await seite.setContent("<p>Der Tisch ist rund und das Wetter war gestern schön.</p>");
   aus.leer = join(ordner, "schwaerzen-leer.pdf");
   writeFileSync(aus.leer, await seite.pdf({ format: "A4" }));

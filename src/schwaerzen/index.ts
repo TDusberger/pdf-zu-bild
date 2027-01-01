@@ -7,7 +7,7 @@ import { ctx2d, neuesCanvas } from "../bild";
 import { el, knopf } from "./dom";
 import { Editor, zuKasten } from "./editor";
 import { Modell } from "./modell";
-import { frage, gesamtstand, kachelKnopf, LADEFEHLER, MIT_FORMULAR, OHNE_TEXT, SUCHE_LAEUFT, type Art } from "./texte";
+import { frage, gesamtstand, kachelKnopf, LADEFEHLER, MIT_FORMULAR, OHNE_TEXT, seitenKurz, SUCHE_LAEUFT, zweifelTexte, type Art } from "./texte";
 import { warnen, warnungSchliessen } from "./warnung";
 
 export interface Umgebung {
@@ -48,9 +48,20 @@ function aufteilen(modell: Modell, nrn: number[]): { mit: number[]; ohne: number
   return { mit: nrn.filter((nr) => geschwaerzt.has(nr)), ohne: nrn.filter((nr) => !geschwaerzt.has(nr)) };
 }
 
-/** Fragt nach, wenn unter den Seiten geschwärzte und ungeschwärzte sind. true = nicht fortfahren. */
+/**
+ * Vor dem Kopieren und Speichern. true = nicht fortfahren.
+ * - Ungeprüfte Tabellen auf diesen Seiten sperren: Meldung, was fehlt, und Sprung zur ersten in den Editor.
+ * - Rückfrage, wenn unter den Seiten geschwärzte und ungeschwärzte sind.
+ */
 export async function abgebrochen(nrn: number[], kopieren: boolean): Promise<boolean> {
   if (!sitzung) return false;
+  const offen = sitzung.modell.offeneZweifel(nrn);
+  if (offen.length) {
+    const text = zweifelTexte().gesperrt(seitenKurz([...new Set(offen.map((z) => z.nr))]), offen.length);
+    sitzung.u.zeigeMeldung(text, "fehler", 10000);
+    void sitzung.editor.zweifelZeigen(offen[0], true, text);
+    return true;
+  }
   const { mit, ohne } = aufteilen(sitzung.modell, nrn);
   return !!mit.length && !!ohne.length && !(await warnen(frage(mit, ohne), kopieren ? "Trotzdem kopieren" : "Trotzdem speichern"));
 }
@@ -136,7 +147,7 @@ function aktualisieren(): void {
     const nr = i + 1;
     const n = s.modell.aufSeite(nr).filter((e) => e.aktiv).length;
     s.knoepfe[i].textContent = kachelKnopf(n);
-    const text = s.modell.ohneText.has(nr) ? OHNE_TEXT : s.modell.mitFormular.has(nr) ? MIT_FORMULAR : "";
+    const text = [s.modell.offeneZweifel([nr]).length ? zweifelTexte().kachel : "", s.modell.ohneText.has(nr) ? OHNE_TEXT : s.modell.mitFormular.has(nr) ? MIT_FORMULAR : ""].filter(Boolean).join(" ");
     let hinweis = kachel.querySelector(".sw-kachelhinweis");
     if (text && !hinweis) s.knoepfe[i].after((hinweis = el("p", "hinweis sw-kachelhinweis")));
     if (hinweis) hinweis.textContent = text;

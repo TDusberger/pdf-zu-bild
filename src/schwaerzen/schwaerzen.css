@@ -93,3 +93,18 @@ html:has(.sw-dialog[open]) { overflow: hidden; }
 .sw-art legend { padding: 0 4px; font-weight: 600; }
 .sw-artwahl { display: flex; align-items: center; gap: 6px; min-height: 44px; cursor: pointer; }
 .sw-art small { flex: 1 1 100%; color: var(--text2); font-size: .82rem; line-height: 1.4; }
+
+/* ---------- Tabellen, die nicht sicher gelesen werden konnten (eigene Farbe: Violett, nicht Gelb wie „unsicher“) ---------- */
+/* Fläche auf der Seite: liegt unter den Rechtecken und nimmt keine Klicks an (Aufziehen geht weiter) */
+.sw-zweifel { position: absolute; pointer-events: none; background: rgb(124 58 237 / .16); outline: 2px solid var(--zweifel, #7c3aed); outline-offset: 1px; }
+.sw-zweifel.gelassen { background: none; outline: 1.5px dashed var(--zweifel, #7c3aed); }
+.sw-zweifel.gewaehlt { outline-width: 4px; }
+.sw-tabellen:empty { display: none; }
+.sw-tabellen { display: flex; flex-direction: column; gap: 8px; }
+.sw-tabelle { padding: 9px 12px; border: 1px solid var(--zweifel, #7c3aed); border-left-width: 6px; border-radius: 6px; background: rgb(124 58 237 / .07); font-size: .88rem; line-height: 1.45; }
+.sw-tabelle.gewaehlt { box-shadow: 0 0 0 2px var(--zweifel, #7c3aed); }
+.sw-tabelle:not(.offen) { border-left-width: 1px; background: none; }
+.sw-tabelle p { margin: 4px 0 8px; }
+.sw-tabelleknoepfe { display: flex; flex-wrap: wrap; gap: 6px; }
+.sw-tabelleknoepfe .knopf { white-space: normal; }
+.sw-zeile.block { box-shadow: inset 4px 0 0 var(--zweifel, #7c3aed); }

@@ -17,6 +17,20 @@ export interface Vorschlag {
 }
 /** Ergebnis der Suche. Wird erst zum Eintrag, wenn der Editor der Seite geöffnet wird. */
 export interface Fund { nr: number; rechtecke: Rechteck[]; vorschlag: Vorschlag }
+/**
+ * Tabelle, die nicht sicher gelesen werden konnte (zweifelhafteTabellen aus pdf-textaufbereitung): Namen darin können
+ * fehlen. Muss vor dem Speichern und Kopieren ihrer Seite entschieden werden, auch wenn der Editor der Seite nie offen war.
+ */
+export interface Zweifel {
+  id: number;
+  nr: number;
+  /** Stelle im Seitentext; erkennt denselben Block bei „Erneut suchen“ wieder */
+  start: number;
+  ende: number;
+  /** Fläche des ganzen Blocks (ein Rechteck um alle Zeilen) */
+  rechteck: Rechteck;
+  entscheidung: "offen" | "geschwaerzt" | "gelassen";
+}
 export interface Eintrag {
   id: number;
   nr: number; // Seite
@@ -24,6 +38,8 @@ export interface Eintrag {
   /** true = wird geschwärzt. Zurückgenommene Vorschläge bleiben mit false erhalten. */
   aktiv: boolean;
   vorschlag?: Vorschlag;
+  /** Schwärzung eines ganzen Blocks („Ganzen Block schwärzen“): id des Zweifels */
+  block?: number;
 }
 
 let naechste = 1;
@@ -33,6 +49,8 @@ export class Modell {
   eintraege: Eintrag[] = [];
   /** Funde der letzten Suche im ganzen Dokument, auch auf Seiten, deren Editor nie offen war. */
   funde: Fund[] = [];
+  /** Zweifelhafte Tabellen der letzten Suche im ganzen Dokument, nach Seite und Stelle */
+  zweifel: Zweifel[] = [];
   /** Art des Dokuments, mit der die Funde gesucht wurden (für die Bezeichnungen) */
   art: Art = "medizin";
   private geoeffnet = new Set<number>();
@@ -62,10 +80,11 @@ export class Modell {
     this.geaendert();
     return e;
   }
-  /** Von Hand gezogene Rechtecke löschen, Vorschläge zurücknehmen. */
+  /** Von Hand gezogene Rechtecke löschen, Vorschläge zurücknehmen. Ein gelöschter Block ist wieder unentschieden. */
   entfernen(liste: Eintrag[]): void {
     const weg = new Set(liste);
     for (const e of weg) e.aktiv = false;
+    for (const z of this.zweifel) if ([...weg].some((e) => e.block === z.id)) z.entscheidung = "offen";
     this.eintraege = this.eintraege.filter((e) => e.vorschlag || !weg.has(e));
     this.geaendert();
   }
@@ -82,8 +101,30 @@ export class Modell {
     this.geoeffnet.add(nr);
     this.uebernehmen();
   }
-  /** Neue Funde ersetzen die bisherigen, auf Seiten ohne geöffneten Editor wirken sie noch nicht. */
-  fundeSetzen(neu: Fund[], art: Art = "medizin"): void {
+  /**
+   * Block entscheiden. „geschwaerzt“ legt eine Schwärzung über die ganze Fläche an (verschieb- und löschbar wie eine von
+   * Hand); „offen“ nimmt eine Entscheidung zurück.
+   */
+  entscheiden(z: Zweifel, entscheidung: Zweifel["entscheidung"]): void {
+    this.eintraege = this.eintraege.filter((e) => e.block !== z.id);
+    z.entscheidung = entscheidung;
+    if (entscheidung === "geschwaerzt") this.eintraege.push({ id: naechste++, nr: z.nr, rechtecke: [{ ...z.rechteck }], aktiv: true, block: z.id });
+    this.geaendert();
+  }
+  /** Noch nicht entschiedene Blöcke, auf Wunsch nur auf diesen Seiten */
+  offeneZweifel(nrn?: number[]): Zweifel[] {
+    return this.zweifel.filter((z) => z.entscheidung === "offen" && (!nrn || nrn.includes(z.nr)));
+  }
+  /** Neue Funde ersetzen die bisherigen, auf Seiten ohne geöffneten Editor wirken sie noch nicht. Gleiche Blöcke behalten ihre Entscheidung. */
+  fundeSetzen(neu: Fund[], art: Art = "medizin", zweifel: Omit<Zweifel, "id" | "entscheidung">[] = []): void {
+    const alt = new Map(this.zweifel.map((z) => [`${z.nr}|${z.start}|${z.ende}`, z]));
+    this.zweifel = zweifel.map((z) => {
+      const vorher = alt.get(`${z.nr}|${z.start}|${z.ende}`);
+      return vorher ? { ...vorher, rechteck: z.rechteck } : { ...z, id: naechste++, entscheidung: "offen" as const };
+    }).sort((a, b) => a.nr - b.nr || a.start - b.start);
+    const bleiben = new Set(this.zweifel.map((z) => z.id));
+    // Block nicht mehr gefunden: seine Schwärzung bleibt als Schwärzung von Hand
+    for (const e of this.eintraege) if (e.block !== undefined && !bleiben.has(e.block)) delete e.block;
     this.funde = neu;
     this.art = art;
     this.suche = "fertig";
@@ -92,6 +133,13 @@ export class Modell {
   /** Unsichere Funde im ganzen Dokument, nach Seite und Stelle */
   unsichere(): Fund[] {
     return this.funde.filter((f) => f.vorschlag.sicherheit === "unsicher").sort((a, b) => a.nr - b.nr || a.vorschlag.stelle - b.vorschlag.stelle);
+  }
+  /** Was „Unsichere prüfen“ der Reihe nach zeigt: unsichere Funde und offene Blöcke, nach Seite und Stelle */
+  pruefliste(): ({ fund: Fund; zweifel?: undefined } | { zweifel: Zweifel; fund?: undefined })[] {
+    const stelle = (x: { fund?: Fund; zweifel?: Zweifel }) => x.fund?.vorschlag.stelle ?? x.zweifel!.start;
+    const nr = (x: { fund?: Fund; zweifel?: Zweifel }) => x.fund?.nr ?? x.zweifel!.nr;
+    return [...this.unsichere().map((fund) => ({ fund })), ...this.offeneZweifel().map((zweifel) => ({ zweifel }))]
+      .sort((a, b) => nr(a) - nr(b) || stelle(a) - stelle(b));
   }
   /** Eintrag zu einem Fund, sobald seine Seite geöffnet ist */
   eintragZu(f: Fund): (Eintrag & { vorschlag: Vorschlag }) | undefined {

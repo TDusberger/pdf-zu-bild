@@ -229,7 +229,7 @@ async function kopieren(knopf: HTMLButtonElement, nrn: number[]): Promise<void> 
 }
 
 // ---------- Aktionen absichern ----------
-/** Mit nrn: fragt vorher nach, wenn nur ein Teil dieser Seiten geschwärzt ist. */
+/** Mit nrn: sperrt bei ungeprüften Tabellen und fragt nach, wenn nur ein Teil dieser Seiten geschwärzt ist (schwaerzen/index.ts). */
 async function aktion(fn: () => Promise<void>, nrn?: number[], kopie = false): Promise<void> {
   if (beschaeftigt) return;
   beschaeftigt = true;
@@ -298,13 +298,13 @@ function kachelErstellen(nr: number): Seite {
     seite.gewaehlt = haken.checked;
     auswahlAktualisieren();
   });
-  btnKopieren.addEventListener("click", () => aktion(() => kopieren(btnKopieren, [nr])));
+  btnKopieren.addEventListener("click", () => aktion(() => kopieren(btnKopieren, [nr]), [nr], true));
   btnSpeichern.addEventListener("click", () =>
     aktion(async () => {
       zeigeMeldung("Bild wird erzeugt …");
       await bildSpeichern((await seitenBild(nr, einstellungen())).bild, [nr]);
       knopfRueckmeldung(btnSpeichern, "Gespeichert ✓", "erfolg");
-    }),
+    }, [nr]),
   );
   return seite;
 }

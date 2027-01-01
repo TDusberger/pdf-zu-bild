@@ -28,6 +28,56 @@ export const ART_HINWEIS = "„Allgemein“ für Miet-, Schul-, Kunden- und Rech
   "Ihre Entscheidungen bleiben.";
 /** Sicherheit eines Vorschlags im Klartext (Tooltip und Vorlesen) */
 export const SICHERHEIT: Record<Sicherheit, string> = { sicher: "sicher", wahrscheinlich: "wahrscheinlich", unsicher: "unsicher" };
+/**
+ * Stufe aus der Erkennung → Stufe in pdf-zu-bild. Nur „sicher“ und „wahrscheinlich“ gelten als sicherer; jede andere,
+ * auch eine künftige Stufe des Pakets (seit 1.6.1 etwa die Regel passwort-kontext:unbestaetigt), wird wie „unsicher“
+ * behandelt: vorausgewählt und gelb markiert, nie weggelassen.
+ */
+export const sicherheitVon = (s: string | undefined): Sicherheit => (s === "sicher" || s === "wahrscheinlich" ? s : "unsicher");
+
+/** Tabellen, die nicht sicher gelesen werden konnten (zweifelhafteTabellen aus pdf-textaufbereitung), Deutsch und Englisch. */
+const ZWEIFEL_TEXTE = {
+  de: {
+    warnung: "Diese Tabelle konnte nicht sicher gelesen werden. Namen darin können fehlen. Bitte prüfen.",
+    titel: (nr: number, n: number) => (n > 1 ? `Tabelle ${nr} von ${n}` : "Tabelle"),
+    schwaerzen: "Ganzen Block schwärzen",
+    lassen: "Geprüft, so lassen",
+    geschwaerzt: "Ganz geschwärzt.",
+    gelassen: "Geprüft, bleibt so.",
+    aendern: "Entscheidung ändern",
+    eintrag: "Tabelle, ganz geschwärzt",
+    kachel: "Tabelle noch nicht geprüft – Speichern und Kopieren gehen erst nach der Entscheidung im Editor.",
+    pruefen: (n: number) => `Unsichere prüfen (${n})`,
+    pruefenName: (n: number) => `Unsichere Vorschläge und ungeprüfte Tabellen der Reihe nach prüfen, ${n} im Dokument`,
+    gesperrt: (seiten: string, n: number) =>
+      `Noch nicht möglich: ${n === 1 ? "Eine Tabelle" : `${n} Tabellen`} auf ${seiten} ${n === 1 ? "ist" : "sind"} nicht geprüft. ` +
+      "Bitte „Ganzen Block schwärzen“ oder „Geprüft, so lassen“ wählen.",
+  },
+  en: {
+    warnung: "This table could not be read reliably. Names in it may be missing. Please check.",
+    titel: (nr: number, n: number) => (n > 1 ? `Table ${nr} of ${n}` : "Table"),
+    schwaerzen: "Black out whole block",
+    lassen: "Checked, leave as is",
+    geschwaerzt: "Blacked out completely.",
+    gelassen: "Checked, left as is.",
+    aendern: "Change decision",
+    eintrag: "Table, blacked out completely",
+    kachel: "Table not checked yet – saving and copying are possible after you decide in the editor.",
+    pruefen: (n: number) => `Check uncertain (${n})`,
+    pruefenName: (n: number) => `Check uncertain suggestions and unchecked tables one by one, ${n} in the document`,
+    gesperrt: (seiten: string, n: number) =>
+      `Not possible yet: ${n === 1 ? "one table" : `${n} tables`} on ${seiten} ${n === 1 ? "has" : "have"} not been checked. ` +
+      "Please choose “Black out whole block” or “Checked, leave as is”.",
+  },
+};
+/** Sprache der Seite (pdf-zu-bild ist deutsch; die englische Fassung greift, wenn die Seite als englisch ausgezeichnet ist). */
+export const zweifelTexte = () => ZWEIFEL_TEXTE[document.documentElement.lang.toLowerCase().startsWith("en") ? "en" : "de"];
+/** „Seite 3“ bzw. „page 3“, „Seiten 1 und 3“ bzw. „pages 1 and 3“ */
+export const seitenKurz = (nrn: number[]): string => {
+  const en = zweifelTexte() === ZWEIFEL_TEXTE.en, und = en ? " and " : " und ";
+  const liste = nrn.length > 1 ? `${nrn.slice(0, -1).join(", ")}${und}${nrn.at(-1)}` : String(nrn[0]);
+  return `${en ? (nrn.length > 1 ? "pages" : "page") : nrn.length > 1 ? "Seiten" : "Seite"} ${liste}`;
+};
 export const unsicherZahl = (n: number): string => (n ? `, davon ${n} unsicher` : "");
 
 export const OHNE_TEXT = "Keine Textebene – nur Schwärzen von Hand möglich";
@@ -36,7 +86,7 @@ export const SUCHE_LAEUFT = "Personendaten werden gesucht … Kopieren und Speic
 export const ERKLAERUNG =
   "Vorschläge gelten erst auf den Seiten, die Sie hier geöffnet haben. Die Suche läuft nur auf diesem Gerät und ohne Gewähr: Vorschläge sind unvollständig, bitte jede Seite prüfen. Text in Bildern, " +
   "Stempel und Handschrift werden nicht erkannt. Der Name der PDF-Datei steht auch im Namen der gespeicherten Bilder. " +
-  "Beim ersten Mal werden Wortlisten geladen (rund 0,8 MB).";
+  "Beim ersten Mal werden Wortlisten geladen (rund 1 MB).";
 export const LADEFEHLER =
   "Die Wortlisten konnten nicht geladen werden. Für den ersten Gebrauch ist eine Internetverbindung nötig. Bitte die Verbindung prüfen " +
   "und „Erneut suchen“ wählen. Schwärzen von Hand geht weiterhin.";

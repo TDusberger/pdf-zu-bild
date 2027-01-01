@@ -4,7 +4,7 @@ import type { PDFDocumentProxy } from "pdfjs-dist";
 import { breitenMesser, glyphenbreiten, paareLesen } from "pdf-textaufbereitung";
 import { seitentextBauen, stelleZuRechtecken, type Glyphenbreite, type Schriftstil, type Seitentext, type Textelement } from "./text";
 import type { Fund, Modell } from "./modell";
-import { LADEFEHLER, type Art } from "./texte";
+import { LADEFEHLER, sicherheitVon, type Art } from "./texte";
 
 /**
  * Nummern aus pdfjs.OPS, die glyphenbreiten und paareLesen (Unterschneidung) brauchen. Der Import der ganzen Tabelle
@@ -75,10 +75,17 @@ export async function vorschlaegeErmitteln(doc: PDFDocumentProxy, modell: Modell
       if (f.ende <= s.ab || f.start >= s.ab + s.text.text.length) continue;
       const rechtecke = stelleZuRechtecken(s.text, f.start - s.ab, f.ende - s.ab, s.stile, s.breite);
       if (!rechtecke.length) continue;
-      neu.push({ nr: s.nr, rechtecke, vorschlag: { typ: f.typ, begruendung: f.begruendung, entitaet: f.entitaet ?? `${f.typ}:${f.text}`, text: f.text.replace(/\s+/g, " "), sicherheit: f.sicherheit ?? "unsicher", stelle: f.start - s.ab } });
+      neu.push({ nr: s.nr, rechtecke, vorschlag: { typ: f.typ, begruendung: f.begruendung, entitaet: f.entitaet ?? `${f.typ}:${f.text}`, text: f.text.replace(/\s+/g, " "), sicherheit: sicherheitVon(f.sicherheit), stelle: f.start - s.ab } });
     }
   }
+  // Tabellen, die nicht sicher gelesen werden konnten: die ganze Fläche (ein Rechteck um alle Zeilen des Blocks)
+  const zweifel = seiten.flatMap((s) => s.text.zweifelhafteTabellen.flatMap((z) => {
+    const r = stelleZuRechtecken(s.text, z.start, z.ende, s.stile, s.breite);
+    if (!r.length) return [];
+    const rechteck = { x1: Math.min(...r.map((x) => x.x1)), y1: Math.min(...r.map((x) => x.y1)), x2: Math.max(...r.map((x) => x.x2)), y2: Math.max(...r.map((x) => x.y2)) };
+    return [{ nr: s.nr, start: z.start, ende: z.ende, rechteck }];
+  }));
   modell.ohneText = ohneText;
   modell.mitFormular = mitFormular;
-  modell.fundeSetzen(neu, art);
+  modell.fundeSetzen(neu, art, zweifel);
 }
